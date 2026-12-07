@@ -144,7 +144,12 @@ export class CallSession {
         first = false;
       };
       const out = await this.#o.performer.turn({ system: this.#system, history: this.history, tools: this.#tools }, onChunk);
-      this.history.push(out.toolCalls.length > 0 ? { role: "assistant", text: out.text, toolCalls: out.toolCalls } : { role: "assistant", text: out.text });
+      this.history.push({
+        role: "assistant",
+        text: out.text,
+        ...(out.toolCalls.length > 0 ? { toolCalls: out.toolCalls } : {}),
+        ...(out.replay !== undefined && out.replay.length > 0 ? { replay: out.replay } : {}),
+      });
       speak(out.text.trim());
       if (out.toolCalls.length === 0) break;
       const results: ToolResult[] = [];

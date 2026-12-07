@@ -18,7 +18,7 @@ npm run serve
 node examples/mock-city/city.ts --every 20
 
 # terminal 3: call a character once the city has connected
-export ANTHROPIC_API_KEY=sk-ant-...
+# (the model key: ANTHROPIC_API_KEY in the environment or in a git-ignored .env in this directory)
 node src/cli/main.ts call harbour_master
 ```
 
@@ -56,6 +56,8 @@ What happens on a call:
 | `RINGSIDE_DIRECTOR_MINUTES` | `30` | `serve`: minutes between director ticks |
 | `RINGSIDE_MODEL` | `claude-haiku-5-5` | `call`, `answer` |
 | `ANTHROPIC_API_KEY` | none | `call`, `answer`; without it they print one line and exit 2 |
+
+The CLI also reads a `.env` in its working directory (git-ignored); a variable already set in the environment wins. Each model turn streams at effort `low` with a 1024-token cap (thinking counts toward it): a phone turn should start speaking within about a second. Measured on `claude-haiku-5-5`: about 0.6 s to the first word on a plain turn, and the after-call summary in about 3 s.
 
 ### What is fake in v1
 

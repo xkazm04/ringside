@@ -23,7 +23,7 @@ export interface ToolResult {
  */
 export type Turn =
   | { role: "user"; text: string }
-  | { role: "assistant"; text: string; toolCalls?: ToolCall[] }
+  | { role: "assistant"; text: string; toolCalls?: ToolCall[]; replay?: unknown[] }
   | { role: "tool_results"; results: ToolResult[] };
 
 export interface PerformerInput {
@@ -35,6 +35,11 @@ export interface PerformerInput {
 export interface PerformerOutput {
   text: string;
   toolCalls: ToolCall[];
+  /**
+   * Opaque blocks the same performer needs back unchanged on later turns (a model's thinking blocks),
+   * stored on the assistant turn as `replay`. Omitted when there are none.
+   */
+  replay?: unknown[];
 }
 
 /** Plays a character for one model turn: streams spoken text to `onText`, returns the whole text and any tool calls. */

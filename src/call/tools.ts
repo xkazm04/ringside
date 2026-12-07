@@ -8,8 +8,9 @@ import { verbLine } from "./prompt.ts";
 export const LOOKUP_TIMEOUT_MS = 1500;
 export const MAX_EXCERPT = 500;
 
-export const NOTE_OFFLINE = "binding answer arrives at the game's next launch";
-export const NOTE_LIVE = "game is live, answer pending";
+// Tool results are worded inside the fiction: the model echoes them, so they must never name the game or the tools.
+export const NOTE_OFFLINE = "not settled yet; it gets decided later, off this call. Commit only conditionally, in your own words.";
+export const NOTE_LIVE = "being decided right now; not settled yet. Commit only conditionally, in your own words.";
 
 /** request_intent only when the game declared verbs (an empty enum is not a valid schema); lookup always. */
 export function callTools(hello: Hello): ToolSpec[] {
@@ -122,8 +123,8 @@ async function lookup(ctx: ToolContext, id: string, input: Record<string, unknow
 export function snapshotAnswer(hello: Hello, sheet: CharacterSheet): string {
   const limits = Object.entries(hello.limits).map(([k, v]) => `${k} = ${v}`);
   const facts = sheet.facts.map((f) => f.text);
-  if (limits.length === 0 && facts.length === 0) return "Nothing on record; the game is closed, so answer only from what you already know.";
-  const parts = ["The game is closed; this is the last known state."];
+  if (limits.length === 0 && facts.length === 0) return "No fresh news; answer only from what you already know.";
+  const parts = ["No fresh news; this is the last you heard."];
   if (limits.length > 0) parts.push(`Limits: ${limits.join("; ")}.`);
   if (facts.length > 0) parts.push(`Facts: ${facts.join(" ")}`);
   return parts.join(" ");

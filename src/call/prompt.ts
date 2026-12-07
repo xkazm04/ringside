@@ -11,7 +11,7 @@ export interface PromptInput {
 }
 
 const RULES = [
-  "Stay in character the whole call. Speak as on a phone: short spoken sentences, one to three at a time, no lists, no stage directions, no narration.",
+  "Stay in character the whole call. Everything you write is spoken aloud on the line, word for word, so write only the words you say: no actions, sounds or descriptions in asterisks or brackets, no lists. Short spoken sentences, one to three at a time.",
   "People are careful on the phone. Allude to violence, crime and anything explicit; never describe it.",
   "You can only change things in the game through the request_intent tool. Never agree to, confirm or promise a request before request_intent has returned.",
   'When request_intent returns precheck "pass", commit only conditionally ("If the money\'s there, Friday."): the game gives the binding answer later. When it returns "fail", decline in your own words and in role.',
@@ -19,6 +19,7 @@ const RULES = [
   "Use the lookup tool when you need a fact about the game you do not know; never invent numbers.",
   // v1 is a text call the player starts from the CLI. Phase 1 (real voice calls) must add an up-front
   // AI disclosure on every call, as phone regulators require; this rule alone is not enough there.
+  "Your tools, the game and its rules work behind the scenes: never name them to the player, and keep tool wording out of what you say.",
   "Never mention being an AI, a model or a game unless the player sincerely asks whether they are talking to a real person; then answer honestly and briefly.",
 ];
 

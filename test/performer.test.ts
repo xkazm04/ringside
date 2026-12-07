@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { MessageCreateParamsStreaming, RawMessageStreamEvent } from "@anthropic-ai/sdk/resources/messages";
-import { AnthropicPerformer, DEFAULT_MODEL, type MessagesClient, MissingApiKeyError, toMessages } from "../src/performer/anthropic.ts";
+import { AnthropicPerformer, DEFAULT_EFFORT, DEFAULT_MAX_TOKENS, DEFAULT_MODEL, type MessagesClient, MissingApiKeyError, toMessages } from "../src/performer/anthropic.ts";
 import { ScriptedPerformer } from "../src/performer/scripted.ts";
 import type { Turn } from "../src/performer/types.ts";
 
@@ -45,7 +45,7 @@ test("anthropic: maps a streamed turn (text deltas + one tool_use) onto text, ch
   assert.deepEqual(out.toolCalls, [{ id: "toolu_1", name: "request_intent", input: { verb: "pay", args: { amount: 200 }, excerpt: "pay 200" } }]);
   const p = client.params[0]!;
   assert.equal(p.model, DEFAULT_MODEL);
-  assert.equal(p.max_tokens, 300);
+  assert.equal(p.max_tokens, DEFAULT_MAX_TOKENS);
   assert.equal(p.stream, true);
   assert.equal(p.system, "be Mara");
   assert.deepEqual(p.messages, [{ role: "user", content: [{ type: "text", text: "pay them" }] }]);
@@ -87,6 +87,41 @@ test("anthropic: history maps tool_use/tool_result pairs and merges consecutive 
       ],
     },
   ]);
+});
+
+test("anthropic: every request sends low effort; thinking blocks come back as replay and lead the next request's turn", async () => {
+  const client = fakeClient([
+    { type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "", signature: "" } },
+    { type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "They want a delay." } },
+    { type: "content_block_delta", index: 0, delta: { type: "signature_delta", signature: "sig_1" } },
+    { type: "content_block_stop", index: 0 },
+    { type: "content_block_start", index: 1, content_block: { type: "redacted_thinking", data: "opaque" } },
+    { type: "content_block_stop", index: 1 },
+    ...STREAM.slice(1).map((e) => ("index" in e ? { ...e, index: (e.index as number) + 2 } : e)),
+  ]);
+  const performer = new AnthropicPerformer({ client });
+  const out = await performer.turn({ system: "s", history: [{ role: "user", text: "hold it till Friday" }], tools: [] }, () => {});
+  assert.equal(out.text, "Hang on, I'll ask.");
+  assert.equal(out.toolCalls[0]?.name, "request_intent");
+  assert.deepEqual(out.replay, [
+    { type: "thinking", thinking: "They want a delay.", signature: "sig_1" },
+    { type: "redacted_thinking", data: "opaque" },
+  ]);
+  assert.deepEqual((client.params[0] as { output_config?: unknown }).output_config, { effort: DEFAULT_EFFORT });
+  const history: Turn[] = [
+    { role: "user", text: "hold it till Friday" },
+    { role: "assistant", text: out.text, toolCalls: out.toolCalls, replay: out.replay ?? [] },
+    { role: "tool_results", results: [{ id: "toolu_1", content: "precheck: pass" }] },
+  ];
+  const assistant = toMessages(history)[1];
+  assert.deepEqual(
+    (assistant?.content as { type: string }[]).map((b) => b.type),
+    ["thinking", "redacted_thinking", "text", "tool_use"],
+  );
+  // A plain text turn has no replay key at all; an empty turn drops whole, thinking included.
+  const plain = await new AnthropicPerformer({ client: fakeClient(STREAM.slice(0, 5)) }).turn({ system: "s", history: [], tools: [] }, () => {});
+  assert.equal("replay" in plain, false);
+  assert.equal(toMessages([{ role: "user", text: "hi" }, { role: "assistant", text: "", replay: [{ type: "thinking", thinking: "", signature: "s" }] }]).length, 1);
 });
 
 test("anthropic: no ANTHROPIC_API_KEY -> MissingApiKeyError; RINGSIDE_MODEL picks the model", async () => {

@@ -18,7 +18,7 @@ import {
   PROTOCOL_VERSION,
   type WorldEvent,
 } from "../protocol/types.ts";
-import type { GameSnapshot, RingsideStore } from "../store/types.ts";
+import type { GameSnapshot, RingsideStore, SentIntent } from "../store/types.ts";
 import type { GameLink } from "./link.ts";
 import { closedVerbProblem } from "./precheck.ts";
 

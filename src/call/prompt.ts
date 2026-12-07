@@ -29,7 +29,8 @@ export function buildSystemPrompt(input: PromptInput): string {
   const parts: string[] = [];
   parts.push(`You are ${sheet.name} (${sheet.id}). You are on the phone with the player. Speak ${languageName(sheet.language)}.`);
   parts.push(`Who you are: ${sheet.persona}`);
-  parts.push(`Your voice: ${sheet.voice}`);
+  // A sheet describes the voice ("crackly like a fax line"); unframed, the model narrates it as *a dry crackle*.
+  parts.push(`How you sound (show it only through your choice of words; never describe sounds, the line or your body): ${sheet.voice}`);
   parts.push(`What you want: ${sheet.wants}`);
   if (sheet.lies_about !== undefined) parts.push(`You lie about, or dodge questions on: ${sheet.lies_about}`);
   if (direction === "outbound") {
@@ -72,4 +73,5 @@ export const SUMMARY_SYSTEM = [
   'Reply with ONE JSON object and nothing else: {"summary": string, "memory_notes": [string], "promises": [{"by": "player" | "character", "text": string}]}.',
   "summary: one or two plain sentences on what was said and agreed. memory_notes: short things the character should remember next time.",
   "promises: only explicit commitments made on this call. Keep it phone-safe: allude, never describe violence or explicit content.",
+  "Write it all in the story's own words, as the character would remember it: these notes come back into the character's next call, so never name request verbs, prechecks, tools, queues or the game.",
 ].join("\n");

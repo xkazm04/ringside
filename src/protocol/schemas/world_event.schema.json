@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ringside/v1/world_event",
+  "title": "world_event",
+  "description": "Game -> bridge. Passed through the content gate before it is stored.",
+  "type": "object",
+  "required": [
+    "id",
+    "kind",
+    "involved",
+    "summary",
+    "rating",
+    "urgency"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "kind": {
+      "type": "string",
+      "minLength": 1
+    },
+    "involved": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "summary": {
+      "type": "string"
+    },
+    "oblique": {
+      "type": "string"
+    },
+    "rating": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 3
+    },
+    "urgency": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 5
+    },
+    "expires_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

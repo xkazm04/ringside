@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ringside/v1/envelope",
+  "title": "envelope",
+  "description": "Every frame is one envelope. Optional keys are omitted, never null; unknown keys are tolerated. body is validated by <type>.schema.json.",
+  "type": "object",
+  "required": [
+    "v",
+    "type",
+    "id",
+    "sent_at",
+    "body"
+  ],
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "type": {
+      "enum": [
+        "hello",
+        "character_sheet",
+        "world_event",
+        "intent_result",
+        "query_result",
+        "ack",
+        "intent",
+        "call_summary",
+        "query",
+        "welcome",
+        "error"
+      ]
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "sent_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "body": {
+      "type": "object"
+    }
+  }
+}

@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ringside/v1/call_summary",
+  "title": "call_summary",
+  "description": "Bridge -> game. What happened on a call.",
+  "type": "object",
+  "required": [
+    "call_id",
+    "character_id",
+    "direction",
+    "outcome",
+    "summary",
+    "memory_notes",
+    "promises",
+    "intent_ids"
+  ],
+  "properties": {
+    "call_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "character_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "direction": {
+      "enum": [
+        "inbound",
+        "outbound"
+      ]
+    },
+    "outcome": {
+      "enum": [
+        "completed",
+        "missed",
+        "hung_up"
+      ]
+    },
+    "summary": {
+      "type": "string"
+    },
+    "memory_notes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "promises": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "by",
+          "text"
+        ],
+        "properties": {
+          "by": {
+            "enum": [
+              "player",
+              "character"
+            ]
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "intent_ids": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  }
+}

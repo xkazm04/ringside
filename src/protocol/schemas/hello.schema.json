@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ringside/v1/hello",
+  "title": "hello",
+  "description": "Game -> bridge. First frame on every connection. The bridge answers error{bad_protocol} when protocol is not 1.",
+  "type": "object",
+  "required": [
+    "game_id",
+    "protocol",
+    "verbs",
+    "limits"
+  ],
+  "properties": {
+    "game_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "token": {
+      "type": "string"
+    },
+    "protocol": {
+      "type": "integer"
+    },
+    "verbs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "verb",
+          "args"
+        ],
+        "properties": {
+          "verb": {
+            "type": "string",
+            "minLength": 1
+          },
+          "args": {
+            "type": "object",
+            "additionalProperties": {
+              "enum": [
+                "int",
+                "string"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "integer"
+      }
+    },
+    "now_game": {
+      "type": "string"
+    }
+  }
+}

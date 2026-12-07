@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ringside/v1/welcome",
+  "title": "welcome",
+  "description": "Bridge -> game. Reply to hello; pending outbox envelopes follow.",
+  "type": "object",
+  "required": [
+    "protocol",
+    "pending"
+  ],
+  "properties": {
+    "protocol": {
+      "type": "integer"
+    },
+    "pending": {
+      "type": "integer",
+      "minimum": 0
+    }
+  }
+}

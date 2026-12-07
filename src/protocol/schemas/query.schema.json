@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ringside/v1/query",
+  "title": "query",
+  "description": "Bridge -> game. A mid-call lookup.",
+  "type": "object",
+  "required": [
+    "query_id",
+    "call_id",
+    "character_id",
+    "question"
+  ],
+  "properties": {
+    "query_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "call_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "character_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "question": {
+      "type": "string"
+    }
+  }
+}

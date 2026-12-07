@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ringside/v1/query_result",
+  "title": "query_result",
+  "description": "Game -> bridge. Answer to a query.",
+  "type": "object",
+  "required": [
+    "query_id",
+    "answer"
+  ],
+  "properties": {
+    "query_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "answer": {
+      "type": "string"
+    }
+  }
+}

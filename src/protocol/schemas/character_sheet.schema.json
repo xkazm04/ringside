@@ -1,0 +1,107 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ringside/v1/character_sheet",
+  "title": "character_sheet",
+  "description": "Game -> bridge. Replaces the previous sheet with the same id whole.",
+  "type": "object",
+  "required": [
+    "id",
+    "name",
+    "voice",
+    "language",
+    "persona",
+    "wants",
+    "facts",
+    "memory",
+    "promises"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "name": {
+      "type": "string"
+    },
+    "voice": {
+      "type": "string"
+    },
+    "language": {
+      "enum": [
+        "en"
+      ]
+    },
+    "persona": {
+      "type": "string"
+    },
+    "wants": {
+      "type": "string"
+    },
+    "lies_about": {
+      "type": "string"
+    },
+    "facts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "text",
+          "source"
+        ],
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "memory": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "at",
+          "note"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "promises": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "at",
+          "by",
+          "text"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "by": {
+            "enum": [
+              "player",
+              "character"
+            ]
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

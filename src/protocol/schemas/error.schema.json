@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ringside/v1/error",
+  "title": "error",
+  "description": "Bridge -> game.",
+  "type": "object",
+  "required": [
+    "code",
+    "message"
+  ],
+  "properties": {
+    "code": {
+      "enum": [
+        "bad_token",
+        "bad_protocol",
+        "bad_message",
+        "not_hello"
+      ]
+    },
+    "message": {
+      "type": "string"
+    }
+  }
+}

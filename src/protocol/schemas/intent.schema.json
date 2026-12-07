@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ringside/v1/intent",
+  "title": "intent",
+  "description": "Bridge -> game. A request; the game decides.",
+  "type": "object",
+  "required": [
+    "intent_id",
+    "call_id",
+    "character_id",
+    "verb",
+    "args",
+    "excerpt",
+    "precheck"
+  ],
+  "properties": {
+    "intent_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "call_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "character_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "verb": {
+      "type": "string",
+      "minLength": 1
+    },
+    "args": {
+      "type": "object",
+      "additionalProperties": {
+        "type": [
+          "integer",
+          "string"
+        ]
+      }
+    },
+    "excerpt": {
+      "type": "string"
+    },
+    "precheck": {
+      "enum": [
+        "pass",
+        "fail"
+      ]
+    }
+  }
+}

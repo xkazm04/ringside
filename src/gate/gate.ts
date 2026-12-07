@@ -10,7 +10,18 @@ export interface GateConfig {
 export const DEFAULT_GATE: GateConfig = { max_rating: 1, oblique_rating: 2 };
 export const OBLIQUE_FALLBACK = "that business we talked about";
 
-/** Returns the phone-safe event, or undefined when it must not reach any model. Implemented by WP2. */
-export function gateEvent(_event: WorldEvent, _cfg: GateConfig = DEFAULT_GATE): WorldEvent | undefined {
-  throw new Error("gateEvent: not implemented (WP2)");
+/**
+ * Returns the phone-safe event, or undefined when it must not reach any model.
+ * Always returns a copy; the input is never mutated.
+ * - rating <= max_rating: passes unchanged.
+ * - rating <= oblique_rating: reduced; summary becomes `oblique` (or OBLIQUE_FALLBACK) and the `oblique` key is removed.
+ * - anything higher (or a non-numeric rating): dropped.
+ */
+export function gateEvent(event: WorldEvent, cfg: GateConfig = DEFAULT_GATE): WorldEvent | undefined {
+  if (event.rating <= cfg.max_rating) return structuredClone(event);
+  if (event.rating <= cfg.oblique_rating) {
+    const { oblique, ...rest } = structuredClone(event);
+    return { ...rest, summary: oblique ?? OBLIQUE_FALLBACK };
+  }
+  return undefined;
 }

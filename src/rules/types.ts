@@ -2,7 +2,7 @@
 export interface OutboundLedger {
   player_id: string;
   verified_numbers: string[]; // E.164
-  pending_verification?: { number: string; code: string; expires_at: string };
+  pending_verification?: { number: string; code: string; expires_at: string; attempts: number }; // wrong tries so far
   allowed_hours: { start: string; end: string; tz: string }; // "HH:MM" in IANA tz; start > end wraps midnight
   max_calls_per_day: number; // 2
   calls: { at: string; plan_id: string; answered: boolean }[]; // outbound placements, newest last

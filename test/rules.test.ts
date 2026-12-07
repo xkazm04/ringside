@@ -203,3 +203,13 @@ test("rules: placeOutbound blocks, records blocked_by, and never rings", async (
   assert.equal(store.getPlan("p1")?.blocked_by, "unverified_number");
   assert.deepEqual(store.getLedger("pl"), defaultLedger("pl"));
 });
+
+test("verification is discarded after 5 wrong codes, even before expiry", () => {
+  const clock = new FakeClock("2026-12-07T12:00:00Z");
+  let { ledger } = startVerification(defaultLedger("pl"), NUM, clock, () => 0.5);
+  for (let i = 0; i < 4; i++) ledger = confirmVerification(ledger, "000001", clock).ledger;
+  assert.equal(ledger.pending_verification?.attempts, 4);
+  ledger = confirmVerification(ledger, "000001", clock).ledger;
+  assert.equal(ledger.pending_verification, undefined);
+  assert.equal(confirmVerification(ledger, "500000", clock).verified, false);
+});

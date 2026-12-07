@@ -6,6 +6,8 @@ import { defaultLedger } from "./types.ts";
 import type { CallPlan, OutboundLedger, RuleVerdict } from "./types.ts";
 
 export const VERIFICATION_TTL_MS = 10 * 60_000;
+/** Wrong codes allowed before the pending verification is discarded. */
+export const VERIFICATION_MAX_ATTEMPTS = 5;
 
 /** Carrier keywords (trimmed, case-insensitive) that opt a number out / back in. */
 export const STOP_WORDS = ["STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT"] as const;
@@ -127,7 +129,7 @@ export function startVerification(
   const n = rng ? Math.floor(rng() * 1_000_000) % 1_000_000 : randomInt(0, 1_000_000);
   const code = String(n).padStart(6, "0");
   const expires_at = new Date(clock.now().getTime() + VERIFICATION_TTL_MS).toISOString();
-  return { ledger: { ...structuredClone(ledger), pending_verification: { number, code, expires_at } }, code };
+  return { ledger: { ...structuredClone(ledger), pending_verification: { number, code, expires_at, attempts: 0 } }, code };
 }
 
 /** Adds the pending number when `code` matches before expiry. An expired code is discarded. */
@@ -143,7 +145,11 @@ export function confirmVerification(
     delete next.pending_verification;
     return { ledger: next, verified: false };
   }
-  if (code.trim() !== pending.code) return { ledger: next, verified: false };
+  if (code.trim() !== pending.code) {
+    pending.attempts += 1;
+    if (pending.attempts >= VERIFICATION_MAX_ATTEMPTS) delete next.pending_verification;
+    return { ledger: next, verified: false };
+  }
   delete next.pending_verification;
   if (!next.verified_numbers.includes(pending.number)) next.verified_numbers.push(pending.number);
   return { ledger: next, verified: true };

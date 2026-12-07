@@ -1,6 +1,15 @@
 import type { CharacterSheet, Envelope, Hello, WorldEvent } from "../protocol/types.ts";
 import type { CallPlan, OutboundLedger } from "../rules/types.ts";
 
+/** An intent the bridge sent, kept after its ack so a late `intent_result` still finds its character and verb. */
+export interface SentIntent {
+  intent_id: string;
+  envelope_id: string;
+  character_id: string;
+  verb: string;
+  resolved: boolean;
+}
+
 /** What the bridge remembers about a game while it is closed. Events are stored AFTER the content gate. */
 export interface GameSnapshot {
   game_id: string;
@@ -8,6 +17,7 @@ export interface GameSnapshot {
   sheets: Record<string, CharacterSheet>;
   events: WorldEvent[];
   updated_at: string;
+  sent_intents?: SentIntent[];
 }
 
 export interface TranscriptLine {

@@ -29,19 +29,9 @@ export const MAX_EVENTS = 200;
 export const MAX_SENT_INTENTS = 200;
 const MAX_FRAME_BYTES = 1 << 20;
 
-/** An intent the bridge sent, kept after its ack so a late `intent_result` still finds its character and verb. */
-export interface SentIntent {
-  intent_id: string;
-  envelope_id: string;
-  character_id: string;
-  verb: string;
-  resolved: boolean;
-}
-
-/** The stored snapshot plus the bridge's own sent-intent history (an extra key the RingsideStore keeps as is). */
-export interface BridgeSnapshot extends GameSnapshot {
-  sent_intents?: SentIntent[];
-}
+/** Kept as an alias: the sent-intent history now lives on GameSnapshot itself. */
+export type BridgeSnapshot = GameSnapshot;
+export type { SentIntent } from "../store/types.ts";
 
 export interface BridgeServerOptions {
   store: RingsideStore;

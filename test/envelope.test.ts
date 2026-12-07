@@ -79,7 +79,7 @@ describe("parseEnvelope", () => {
     rejects("hello", { ...VALID.hello, verbs: undefined }, /^body\.verbs: required/);
     rejects("hello", { ...VALID.hello, verbs: [{ verb: "pay", args: { amount: "float" } }] }, /^body\.verbs\[0\]\.args\.amount: must be one of/);
     rejects("hello", { ...VALID.hello, limits: { max_pay_amount: 1.5 } }, /^body\.limits\.max_pay_amount: expected integer/);
-    rejects("character_sheet", { ...VALID.character_sheet, language: "cs" }, /^body\.language/);
+    rejects("character_sheet", { ...VALID.character_sheet, language: 7 }, /^body\.language/);
     rejects("character_sheet", { ...VALID.character_sheet, promises: [{ at: "2026-12-07T09:00:00Z", by: "nobody", text: "t" }] }, /promises\[0\]\.by/);
     rejects("world_event", { ...VALID.world_event, rating: 4 }, /^body\.rating: must be <= 3/);
     rejects("world_event", { ...VALID.world_event, rating: -1 }, /^body\.rating: must be >= 0/);

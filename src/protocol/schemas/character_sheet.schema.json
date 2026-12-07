@@ -27,9 +27,7 @@
       "type": "string"
     },
     "language": {
-      "enum": [
-        "en"
-      ]
+      "type": "string"
     },
     "persona": {
       "type": "string"

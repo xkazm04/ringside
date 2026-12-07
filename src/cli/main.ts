@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // The ringside CLI. stdout carries what the user asked for (call text, RING lines, JSON plans, codes);
 // every log goes to stderr. Exit codes: 0 ok, 1 usage or runtime error, 2 no model key.
+import { existsSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { BridgeServer, DEFAULT_PORT } from "../bridge/server.ts";
 import { directorTick, missPlan, planNow, ringingPlan } from "../call/plans.ts";
@@ -182,7 +183,13 @@ async function director(args: string[]): Promise<number> {
   return 0;
 }
 
+/** A `.env` in the working directory fills variables the environment does not set (the environment wins). */
+export function loadDotEnv(path = ".env"): void {
+  if (existsSync(path)) process.loadEnvFile(path);
+}
+
 if (import.meta.main) {
+  loadDotEnv();
   main(process.argv.slice(2)).then(
     (code) => {
       process.exitCode = code;

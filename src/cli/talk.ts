@@ -20,6 +20,9 @@ export async function talk(session: CallSession, io: TalkIo): Promise<CallSummar
   const name = session.sheet.name;
   const rl = createInterface({ input: io.input, terminal: io.interactive });
   rl.on("SIGINT", () => rl.close());
+  // Take the iterator before the first await: it buffers from here on, so lines that arrive while the
+  // character is still speaking (a piped script, a fast typist) wait their turn instead of being lost.
+  const lines = rl[Symbol.asyncIterator]();
   const prompt = () => io.interactive && io.write("you> ");
   const exchange = async (run: () => Promise<string>): Promise<void> => {
     io.write(`${name}: `);
@@ -33,8 +36,8 @@ export async function talk(session: CallSession, io: TalkIo): Promise<CallSummar
   await exchange(() => session.open());
   let outcome: "completed" | "hung_up" = "hung_up";
   prompt();
-  for await (const raw of rl) {
-    const line = raw.trim();
+  for (let next = await lines.next(); next.done !== true; next = await lines.next()) {
+    const line = next.value.trim();
     if (line === "") {
       prompt();
       continue;

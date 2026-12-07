@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,7 +18,9 @@ function home(t: { after: (fn: () => void) => void }): string {
 }
 
 function cli(dir: string, args: string[], env: Record<string, string> = {}) {
+  // cwd is the temp home: the CLI reads a `.env` from its working directory, and the repo's own must never reach a test.
   const r = spawnSync(process.execPath, [MAIN, ...args], {
+    cwd: dir,
     encoding: "utf8",
     env: { PATH: process.env.PATH ?? "", SYSTEMROOT: process.env.SYSTEMROOT ?? "", RINGSIDE_HOME: dir, ...env },
     timeout: 20_000,
@@ -101,6 +103,25 @@ test("cli: call without ANTHROPIC_API_KEY is one stderr line and exit 2", (t) =>
   assert.match(r.stderr, /ANTHROPIC_API_KEY/);
 });
 
+test("cli: a .env in the working directory fills unset variables; the environment wins", (t) => {
+  const cwd = home(t);
+  const fromFile = join(cwd, "home-from-file");
+  const fromEnv = join(cwd, "home-from-env");
+  writeFileSync(join(cwd, ".env"), `RINGSIDE_HOME=${fromFile}
+`);
+  const run = (env: Record<string, string>) =>
+    spawnSync(process.execPath, [MAIN, "phone", "hours", "09:00", "18:00", "UTC"], {
+      cwd,
+      encoding: "utf8",
+      env: { PATH: process.env.PATH ?? "", SYSTEMROOT: process.env.SYSTEMROOT ?? "", ...env },
+      timeout: 20_000,
+    });
+  assert.equal(run({}).status, 0);
+  assert.equal(new FileStore(fromFile).getLedger("default")?.allowed_hours.start, "09:00");
+  assert.equal(run({ RINGSIDE_HOME: fromEnv }).status, 0);
+  assert.equal(new FileStore(fromEnv).getLedger("default")?.allowed_hours.start, "09:00");
+});
+
 test("cli: usage errors exit 1 on stderr", (t) => {
   const dir = home(t);
   for (const args of [["bogus"], ["director"], ["phone", "verify", "12345"], ["phone", "hours", "25:00", "10:00"], ["answer", "nope"]]) {
@@ -116,6 +137,7 @@ test("cli: serve runs the bridge and its director tick prints RING for a stored 
   const [start, end] = aroundNow();
   store.putLedger("default", { ...defaultLedger("default", "UTC"), verified_numbers: ["+420600000001"], allowed_hours: { start, end, tz: "UTC" } });
   const child = spawn(process.execPath, [MAIN, "serve", "--port", "0"], {
+    cwd: dir,
     env: { PATH: process.env.PATH ?? "", SYSTEMROOT: process.env.SYSTEMROOT ?? "", RINGSIDE_HOME: dir, RINGSIDE_DIRECTOR_MINUTES: "0.005" },
   });
   let stdout = "";

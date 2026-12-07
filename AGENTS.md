@@ -13,5 +13,5 @@ Ringside gives game characters a phone line. It knows nothing about any one game
 - Optional wire keys are omitted, never `null`.
 - Time comes from a `Clock` (`src/clock.ts`), never `new Date()` inside logic, so tests run on `FakeClock`.
 - stdout is the CLI's; logs go to stderr.
-- No real phone, SMS or model call in tests: use the fake adapters, `MemoryStore`, and a scripted performer. Tests never need `ANTHROPIC_API_KEY`.
+- No real phone, SMS or model call in tests: use the fake adapters, `MemoryStore`, and a scripted performer. Tests never need `ANTHROPIC_API_KEY`. A test that spawns the CLI sets `cwd` to a temp dir: the CLI loads `.env` from its working directory, and the repo's real key must never reach a test.
 - Stage per path; never `git add -A`.

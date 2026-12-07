@@ -1,0 +1,74 @@
+import type { CallDirection, CharacterSheet, Hello, WorldEvent } from "../protocol/types.ts";
+import type { CallPlan } from "../rules/types.ts";
+
+export interface PromptInput {
+  sheet: CharacterSheet;
+  hello: Hello;
+  /** Gated events (the store keeps only gated ones); only those involving the character are used. */
+  events: WorldEvent[];
+  direction: CallDirection;
+  plan?: CallPlan;
+}
+
+const RULES = [
+  "Stay in character the whole call. Speak as on a phone: short spoken sentences, one to three at a time, no lists, no stage directions, no narration.",
+  "People are careful on the phone. Allude to violence, crime and anything explicit; never describe it.",
+  "You can only change things in the game through the request_intent tool. Never agree to, confirm or promise a request before request_intent has returned.",
+  'When request_intent returns precheck "pass", commit only conditionally ("If the money\'s there, Friday."): the game gives the binding answer later. When it returns "fail", decline in your own words and in role.',
+  "When what the player asks fits none of your verbs, nothing changes: say so in role, or steer back to what you want.",
+  "Use the lookup tool when you need a fact about the game you do not know; never invent numbers.",
+  // v1 is a text call the player starts from the CLI. Phase 1 (real voice calls) must add an up-front
+  // AI disclosure on every call, as phone regulators require; this rule alone is not enough there.
+  "Never mention being an AI, a model or a game unless the player sincerely asks whether they are talking to a real person; then answer honestly and briefly.",
+];
+
+/** The character's system prompt: who they are, what they know, what this call is for, and the rules of the line. */
+export function buildSystemPrompt(input: PromptInput): string {
+  const { sheet, direction, plan } = input;
+  const parts: string[] = [];
+  parts.push(`You are ${sheet.name} (${sheet.id}). You are on the phone with the player. Speak ${languageName(sheet.language)}.`);
+  parts.push(`Who you are: ${sheet.persona}`);
+  parts.push(`Your voice: ${sheet.voice}`);
+  parts.push(`What you want: ${sheet.wants}`);
+  if (sheet.lies_about !== undefined) parts.push(`You lie about, or dodge questions on: ${sheet.lies_about}`);
+  if (direction === "outbound") {
+    parts.push(`You called the player.${plan !== undefined ? ` Why you are calling: ${plan.goal}` : ""}`);
+  } else {
+    parts.push("The player called you. Answer the phone the way you would.");
+  }
+  section(parts, "What you know", sheet.facts.map((f) => f.text));
+  section(parts, "What has happened lately (phone-safe)", involving(input.events, sheet.id).map((e) => `${e.summary} (${e.kind})`));
+  section(parts, "What you remember from earlier calls", sheet.memory.map((m) => `${m.at.slice(0, 10)}: ${m.note}`));
+  section(parts, "Promises on the table", sheet.promises.map((p) => `${p.by === "player" ? "The player" : "You"} promised: ${p.text}`));
+  section(parts, "Things you can ask the game for (request_intent verbs)", input.hello.verbs.map((v) => verbLine(v.verb, v.args)));
+  section(parts, "Rules of the line", RULES);
+  return parts.join("\n\n");
+}
+
+function section(parts: string[], title: string, lines: string[]): void {
+  if (lines.length === 0) return;
+  parts.push(`${title}:\n${lines.map((l) => `- ${l}`).join("\n")}`);
+}
+
+function involving(events: WorldEvent[], characterId: string): WorldEvent[] {
+  return events.filter((e) => e.involved.includes(characterId));
+}
+
+export function verbLine(verb: string, args: Record<string, string>): string {
+  const names = Object.entries(args).map(([name, type]) => `${name}: ${type}`);
+  return `${verb}(${names.join(", ")})`;
+}
+
+const LANGUAGES: Record<string, string> = { en: "English", cs: "Czech", de: "German", fr: "French", es: "Spanish", pl: "Polish" };
+
+/** `character_sheet.language` is free text: a known code becomes its name, anything else is used as given. */
+function languageName(language: string): string {
+  return LANGUAGES[language.toLowerCase()] ?? language;
+}
+
+export const SUMMARY_SYSTEM = [
+  "You write the after-call notes for a game character's phone call with the player.",
+  'Reply with ONE JSON object and nothing else: {"summary": string, "memory_notes": [string], "promises": [{"by": "player" | "character", "text": string}]}.',
+  "summary: one or two plain sentences on what was said and agreed. memory_notes: short things the character should remember next time.",
+  "promises: only explicit commitments made on this call. Keep it phone-safe: allude, never describe violence or explicit content.",
+].join("\n");

@@ -1,0 +1,203 @@
+#!/usr/bin/env node
+// The ringside CLI. stdout carries what the user asked for (call text, RING lines, JSON plans, codes);
+// every log goes to stderr. Exit codes: 0 ok, 1 usage or runtime error, 2 no model key.
+import { parseArgs } from "node:util";
+import { BridgeServer, DEFAULT_PORT } from "../bridge/server.ts";
+import { directorTick, missPlan, planNow, ringingPlan } from "../call/plans.ts";
+import { CallSession, DEFAULT_PLAYER } from "../call/session.ts";
+import { StoreLink } from "../call/store_link.ts";
+import { systemClock } from "../clock.ts";
+import { AnthropicPerformer, MissingApiKeyError } from "../performer/anthropic.ts";
+import type { Performer } from "../performer/types.ts";
+import { FakePhone, FakeSms } from "../rules/fakes.ts";
+import type { CallPlan } from "../rules/types.ts";
+import { FileStore } from "../store/file_store.ts";
+import type { RingsideStore } from "../store/types.ts";
+import { phoneCommand } from "./phone.ts";
+import { talk } from "./talk.ts";
+import { USAGE, UsageError } from "./usage.ts";
+
+const out = (line: string) => process.stdout.write(`${line}\n`);
+const log = (line: string) => process.stderr.write(`${line}\n`);
+
+export async function main(argv: string[]): Promise<number> {
+  const [command, ...rest] = argv;
+  switch (command) {
+    case "serve":
+      return serve(rest);
+    case "call":
+      return call(rest);
+    case "answer":
+      return answer(rest);
+    case "miss":
+      return miss(rest);
+    case "director":
+      return director(rest);
+    case "phone":
+      return phoneCommand({ store: new FileStore(), sms: new FakeSms(), clock: systemClock, playerId: DEFAULT_PLAYER, out }, rest);
+    case undefined:
+    case "help":
+    case "--help":
+    case "-h":
+      out(USAGE);
+      return command === undefined ? 1 : 0;
+    default:
+      throw new UsageError(`unknown command "${command}"\n\n${USAGE}`);
+  }
+}
+
+function parse(args: string[], options: Record<string, { type: "string" | "boolean" }>): { values: Record<string, string | boolean | undefined>; positionals: string[] } {
+  try {
+    return parseArgs({ args, options, allowPositionals: true, strict: true });
+  } catch (err) {
+    throw new UsageError((err as Error).message);
+  }
+}
+
+function minutesFromEnv(): number {
+  const raw = process.env.RINGSIDE_DIRECTOR_MINUTES;
+  const minutes = raw === undefined || raw === "" ? 30 : Number(raw);
+  if (!(minutes > 0)) throw new UsageError(`RINGSIDE_DIRECTOR_MINUTES must be a positive number, not ${raw}`);
+  return minutes;
+}
+
+function portFrom(value: string | boolean | undefined): number {
+  const raw = typeof value === "string" ? value : (process.env.RINGSIDE_PORT ?? String(DEFAULT_PORT));
+  const port = Number(raw);
+  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new UsageError(`bad port ${raw}`);
+  return port;
+}
+
+async function serve(args: string[]): Promise<number> {
+  const { values } = parse(args, { port: { type: "string" } });
+  const store = new FileStore();
+  const token = process.env.RINGSIDE_TOKEN;
+  const minutes = minutesFromEnv();
+  const bridge = new BridgeServer({ store, port: portFrom(values.port), ...(token !== undefined && token !== "" ? { token } : {}) });
+  bridge.onEvent((e, gameId) => log(`[ringside] ${gameId} event ${e.id} (${e.kind}, urgency ${e.urgency}): ${e.summary}`));
+  const { port } = await bridge.start();
+  log(`[ringside] bridge on ws://127.0.0.1:${port}${token ? " (token required)" : ""}; data in ${store.root}; director every ${minutes} min`);
+  const phone = new FakePhone();
+  let busy = false;
+  const tick = async () => {
+    if (busy) return;
+    busy = true;
+    try {
+      for (const plan of await directorTick({ store, phone, clock: systemClock, playerId: DEFAULT_PLAYER })) announce(plan);
+    } catch (err) {
+      log(`[ringside] director tick failed: ${(err as Error).message}`);
+    } finally {
+      busy = false;
+    }
+  };
+  const timer = setInterval(() => void tick(), minutes * 60_000);
+  await new Promise<void>((resolve) => {
+    const stop = () => resolve();
+    process.once("SIGINT", stop);
+    process.once("SIGTERM", stop);
+  });
+  clearInterval(timer);
+  await bridge.stop();
+  log("[ringside] stopped");
+  return 0;
+}
+
+/** RING lines go to `ring` (stdout under serve; stderr under director --place, whose stdout is JSON lines). */
+function announce(plan: CallPlan, ring: (line: string) => void = out): void {
+  if (plan.status === "ringing") ring(`RING ${plan.plan_id} ${plan.character_id} - answer with: ringside answer ${plan.plan_id}`);
+  else log(`[ringside] plan ${plan.plan_id} (${plan.character_id}) ${plan.status}${plan.blocked_by ? ` by ${plan.blocked_by}` : ""}`);
+}
+
+/** The game holding `characterId`: --game when given, else the only stored game with that character. */
+function resolveGame(store: RingsideStore, characterId: string, game: string | undefined): string {
+  if (game !== undefined) return game;
+  const games = store.listGames().filter((id) => store.getSnapshot(id)?.sheets[characterId] !== undefined);
+  if (games.length === 1) return games[0]!;
+  if (games.length === 0) throw new UsageError(`no stored game has a character "${characterId}" (has the game connected to ringside serve?)`);
+  throw new UsageError(`"${characterId}" exists in ${games.join(", ")}: pick one with --game`);
+}
+
+async function runSession(store: RingsideStore, performer: Performer, opts: { gameId: string; characterId: string; plan?: CallPlan }): Promise<number> {
+  const session = new CallSession({
+    store,
+    link: new StoreLink(store, systemClock),
+    performer,
+    clock: systemClock,
+    gameId: opts.gameId,
+    characterId: opts.characterId,
+    direction: opts.plan !== undefined ? "outbound" : "inbound",
+    ...(opts.plan !== undefined ? { plan: opts.plan } : {}),
+    onText: (chunk) => process.stdout.write(chunk),
+  });
+  const interactive = process.stdin.isTTY === true;
+  if (interactive) log(`[ringside] on the line with ${session.sheet.name}; /hangup to end`);
+  await talk(session, { input: process.stdin, write: (t) => process.stdout.write(t), log, interactive });
+  return 0;
+}
+
+async function call(args: string[]): Promise<number> {
+  const { values, positionals } = parse(args, { game: { type: "string" } });
+  const characterId = positionals[0];
+  if (characterId === undefined || positionals.length > 1) throw new UsageError("call <character_id> [--game ID]");
+  const performer = await AnthropicPerformer.fromEnv(); // no key: exit 2 before anything else
+  const store = new FileStore();
+  const gameId = resolveGame(store, characterId, typeof values.game === "string" ? values.game : undefined);
+  return runSession(store, performer, { gameId, characterId });
+}
+
+async function answer(args: string[]): Promise<number> {
+  const { positionals } = parse(args, {});
+  if (positionals.length !== 1) throw new UsageError("answer <plan_id>");
+  const performer = await AnthropicPerformer.fromEnv();
+  const store = new FileStore();
+  const plan = ringingPlan(store, positionals[0]!);
+  return runSession(store, performer, { gameId: plan.game_id, characterId: plan.character_id, plan });
+}
+
+async function miss(args: string[]): Promise<number> {
+  const { positionals } = parse(args, {});
+  if (positionals.length !== 1) throw new UsageError("miss <plan_id>");
+  const store = new FileStore();
+  const deps = { store, link: new StoreLink(store, systemClock), sms: new FakeSms(), clock: systemClock, playerId: DEFAULT_PLAYER };
+  const result = await missPlan(deps, positionals[0]!);
+  out(`missed ${result.plan.plan_id} (${result.plan.character_id}); ${result.smsSent ? "one SMS sent" : "no SMS (one was already sent since the last inbound call)"}`);
+  return 0;
+}
+
+async function director(args: string[]): Promise<number> {
+  const { values } = parse(args, { once: { type: "boolean" }, game: { type: "string" }, place: { type: "boolean" } });
+  if (values.once !== true) throw new UsageError("director --once [--game ID] [--place]  (the recurring director runs inside serve)");
+  const store = new FileStore();
+  const gameId = typeof values.game === "string" ? values.game : undefined;
+  if (gameId !== undefined && store.getSnapshot(gameId) === undefined) throw new UsageError(`no stored game ${gameId}`);
+  if (values.place === true) {
+    const placed = await directorTick({ store, phone: new FakePhone(), clock: systemClock, playerId: DEFAULT_PLAYER, ...(gameId !== undefined ? { gameId } : {}) });
+    for (const plan of placed) {
+      out(JSON.stringify(plan));
+      announce(plan, log);
+    }
+    return 0;
+  }
+  for (const plan of planNow(store, systemClock, gameId)) out(JSON.stringify(plan));
+  return 0;
+}
+
+if (import.meta.main) {
+  main(process.argv.slice(2)).then(
+    (code) => {
+      process.exitCode = code;
+    },
+    (err: unknown) => {
+      if (err instanceof MissingApiKeyError) {
+        log(`ringside: ${err.message}`);
+        process.exitCode = 2;
+      } else if (err instanceof UsageError) {
+        log(`ringside: ${err.message}`);
+        process.exitCode = 1;
+      } else {
+        log(`ringside: ${(err as Error).message ?? String(err)}`);
+        process.exitCode = 1;
+      }
+    },
+  );
+}

@@ -1,3 +1,5 @@
 node_modules/
 .ringside-data/
 *.log
+.env
+.env.*

@@ -18,7 +18,7 @@ const TRANSIENT_RULES: readonly string[] = ["outside_hours", "unverified_number"
 /** A blocked plan is retried for this long after it was made. */
 export const RETRY_WINDOW_MS = 24 * 60 * 60_000;
 
-function isRetryable(plan: CallPlan, nowMs: number): boolean {
+export function isRetryable(plan: CallPlan, nowMs: number): boolean {
   if (plan.status !== "blocked" || plan.blocked_by === undefined || !TRANSIENT_RULES.includes(plan.blocked_by)) return false;
   return nowMs - Date.parse(plan.created_at) < RETRY_WINDOW_MS;
 }

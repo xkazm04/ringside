@@ -75,8 +75,12 @@ export class MockCity {
     return hello;
   }
 
-  /** Opens the socket, sends hello and both sheets; resolves once the bridge says welcome. */
+  /**
+   * Opens the socket, sends hello and both sheets; resolves once the bridge says welcome.
+   * May be called again after the socket closed: state (cash, shipment day, memory, applied envelope ids) is kept.
+   */
   connect(): Promise<void> {
+    clearInterval(this.#timer); // never two event timers
     const ws = new WebSocket(this.#opts.url);
     this.#ws = ws;
     return new Promise((resolve, reject) => {
@@ -94,7 +98,7 @@ export class MockCity {
         }
       });
       ws.on("close", () => {
-        clearInterval(this.#timer);
+        if (this.#ws === ws) clearInterval(this.#timer);
         reject(new Error("closed before welcome"));
       });
       const every = this.#opts.eventEveryMs ?? 0;
@@ -242,6 +246,48 @@ function initialSheets(): Record<string, CharacterSheet> {
   };
 }
 
+export interface RunCityOptions {
+  /** Wait between a lost (or failed) connection and the next attempt. */
+  retryMs: number;
+  /** Aborting stops the loop and closes the socket. */
+  signal?: AbortSignal;
+}
+
+/** Sleeps `ms`, or less when `signal` aborts. */
+function pause(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal?.aborted) return resolve();
+    const done = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal?.addEventListener("abort", done);
+  });
+}
+
+/**
+ * Keeps ONE city connected: connect, wait for the socket to close, wait `retryMs`, connect again.
+ * The same instance reconnects, so its cash, shipment day and memory survive. Resolves after an abort.
+ */
+export async function runCity(city: MockCity, opts: RunCityOptions, log: (line: string) => void = (line) => process.stderr.write(`[mock-city] ${line}
+`)): Promise<void> {
+  const { retryMs, signal } = opts;
+  while (!signal?.aborted) {
+    try {
+      await city.connect();
+      log("connected");
+      await Promise.race([city.closed(), pause(2 ** 31 - 1, signal)]);
+      if (!signal?.aborted) log(`bridge went away; reconnecting in ${retryMs} ms`);
+    } catch (err) {
+      log(`${(err as Error).message}; retrying in ${retryMs} ms`);
+    }
+    await pause(retryMs, signal);
+  }
+  await city.close();
+}
+
 function argValue(name: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`);
   return i >= 0 ? process.argv[i + 1] : undefined;
@@ -253,18 +299,10 @@ async function main(): Promise<void> {
   const every = Number(argValue("every") ?? 20);
   const opts: MockCityOptions = { url: `ws://127.0.0.1:${port}`, eventEveryMs: every * 1000 };
   if (token !== undefined && token !== "") opts.token = token;
-  for (;;) {
-    const city = new MockCity(opts);
-    try {
-      await city.connect();
-      process.stderr.write(`[mock-city] connected to ${opts.url}; an event every ${every} s\n`);
-      await new Promise<void>((resolve) => city.close === undefined || setTimeout(resolve, 2 ** 31 - 1));
-    } catch (err) {
-      process.stderr.write(`[mock-city] ${(err as Error).message}; retrying in 2 s\n`);
-      await city.close();
-      await new Promise((resolve) => setTimeout(resolve, 2000));
-    }
-  }
+  const city = new MockCity(opts);
+  process.stderr.write(`[mock-city] connecting to ${opts.url}; an event every ${every} s
+`);
+  await runCity(city, { retryMs: 2000 });
 }
 
 if (import.meta.main) void main();

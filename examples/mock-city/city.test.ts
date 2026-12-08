@@ -3,9 +3,9 @@ import { after, before, describe, it } from "node:test";
 import { precheck } from "../../src/bridge/precheck.ts";
 import { BridgeServer } from "../../src/bridge/server.ts";
 import { FakeClock } from "../../src/clock.ts";
-import type { Intent, WorldEvent } from "../../src/protocol/types.ts";
+import type { Envelope, Intent, WorldEvent } from "../../src/protocol/types.ts";
 import { MemoryStore } from "../../src/store/memory_store.ts";
-import { CITY_ID, MockCity } from "./city.ts";
+import { CITY_ID, MockCity, runCity } from "./city.ts";
 
 const clock = new FakeClock("2026-12-07T10:00:00.000Z");
 const quiet = () => {};
@@ -77,5 +77,46 @@ describe("mock city end to end", () => {
       "The florist's rent is due on Friday.",
       "the crates nobody ordered",
     ]);
+  });
+});
+
+describe("mock city reconnect", () => {
+  it("reconnects by itself after the bridge goes away, keeps its cash, and applies a resent envelope once", async () => {
+    const store = new MemoryStore();
+    const first = new BridgeServer({ store, port: 0, clock, gate, log: quiet });
+    const { port } = await first.start();
+    const city = new MockCity({ url: `ws://127.0.0.1:${port}`, clock, log: quiet });
+    const abort = new AbortController();
+    const running = runCity(city, { retryMs: 20, signal: abort.signal }, quiet);
+    const hellos = () => city.received.filter((e) => e.type === "welcome").length;
+    let second: BridgeServer | undefined;
+    try {
+      await waitFor("first welcome", () => hellos() === 1);
+      await waitFor("sheets", () => Object.keys(store.getSnapshot(CITY_ID)?.sheets ?? {}).length === 2);
+
+      first.deliver(CITY_ID, "intent", {
+        intent_id: "int-r", call_id: "call-r", character_id: "florist", verb: "pay", args: { amount: 50 }, excerpt: "Here is fifty.", precheck: "pass",
+      });
+      await waitFor("payment", () => city.cash === 250);
+      await waitFor("ack", () => store.listOutbox(CITY_ID).length === 0);
+      const intentEnv = city.received.find((e) => e.type === "intent")!;
+
+      await first.stop();
+      await city.closed();
+      // The bridge comes back on the same port with the same store, and still holds the intent as unacked.
+      store.enqueueOutbox(CITY_ID, intentEnv as Envelope<"intent">);
+      second = new BridgeServer({ store, port, clock, gate, log: quiet });
+      await second.start();
+
+      await waitFor("second welcome", () => hellos() === 2);
+      await waitFor("resent intent acked", () => store.listOutbox(CITY_ID).length === 0);
+      assert.equal(city.cash, 250); // same city, same till; the resent pay was not applied again
+      assert.equal(city.received.filter((e) => e.id === intentEnv.id).length, 2);
+    } finally {
+      abort.abort();
+      await running;
+      await first.stop();
+      await second?.stop();
+    }
   });
 });

@@ -87,7 +87,7 @@ npm run serve
 node examples/mock-city/city.ts --every 20
 ```
 
-Options: `--port` (or `RINGSIDE_PORT`, default 7461) and `--token` (or `RINGSIDE_TOKEN`; the bridge then refuses a hello without it). The city reconnects every 2 s when the bridge goes away. Its scripted events cycle through ratings 0 to 3, so the content gate passes, reduces and drops them in turn. The city declares the verbs `delay_delivery{days:int}`, `pay{amount:int}`, `warn{who:string}` and `refuse{}`, decides each intent against its own state (a `pay` above its cash is rejected), answers with `intent_result`, acks, and answers `query` from its state.
+Options: `--port` (or `RINGSIDE_PORT`, default 7461) and `--token` (or `RINGSIDE_TOKEN`; the bridge then refuses a hello without it). The city reconnects every 2 s when the bridge goes away, as the same city: its cash, shipment day and character memory carry over, and it applies a resent envelope only once. Its scripted events cycle through ratings 0 to 3, so the content gate passes, reduces and drops them in turn. The city declares the verbs `delay_delivery{days:int}`, `pay{amount:int}`, `warn{who:string}` and `refuse{}`, decides each intent against its own state (a `pay` above its cash is rejected), answers with `intent_result`, acks, and answers `query` from its state.
 
 To get a call from the city: `ringside phone verify +420600000001`, `ringside phone confirm <code>`, then `ringside director --once --place` (or wait for the tick) and `ringside answer <plan_id>`.
 

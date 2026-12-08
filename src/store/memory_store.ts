@@ -1,6 +1,6 @@
 import type { Envelope } from "../protocol/types.ts";
 import type { CallPlan, OutboundLedger } from "../rules/types.ts";
-import type { GameSnapshot, RingsideStore, TranscriptLine } from "./types.ts";
+import type { GameSnapshot, RecallRecord, RingsideStore, TranscriptLine } from "./types.ts";
 
 /** In-memory store for tests. The file-backed store (WP1) implements the same interface. */
 export class MemoryStore implements RingsideStore {
@@ -9,6 +9,7 @@ export class MemoryStore implements RingsideStore {
   ledgers = new Map<string, OutboundLedger>();
   plans = new Map<string, CallPlan>();
   transcripts = new Map<string, TranscriptLine[]>();
+  recalls = new Map<string, RecallRecord>();
 
   getSnapshot(gameId: string) { return structuredClone(this.snapshots.get(gameId)); }
   putSnapshot(s: GameSnapshot) { this.snapshots.set(s.game_id, structuredClone(s)); }
@@ -31,6 +32,9 @@ export class MemoryStore implements RingsideStore {
   putPlan(p: CallPlan) { this.plans.set(p.plan_id, structuredClone(p)); }
   getPlan(id: string) { return structuredClone(this.plans.get(id)); }
   listPlans() { return [...this.plans.values()].map((p) => structuredClone(p)); }
+
+  getRecall(gameId: string, characterId: string) { return structuredClone(this.recalls.get(JSON.stringify([gameId, characterId]))); }
+  putRecall(gameId: string, characterId: string, r: RecallRecord) { this.recalls.set(JSON.stringify([gameId, characterId]), structuredClone(r)); }
 
   appendTranscript(callId: string, line: TranscriptLine) {
     const t = this.transcripts.get(callId) ?? [];

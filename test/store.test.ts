@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
@@ -103,5 +103,24 @@ describe("FileStore", () => {
     assert.match(encodeId("Game"), /^[a-z0-9_%-]+$/);
     assert.notEqual(encodeId("con"), "con");
     assert.throws(() => encodeId(""));
+  });
+
+  it("keeps a recall record per game and character; a second instance on the same root sees it", () => {
+    const root = freshRoot();
+    const a = new FileStore(root);
+    assert.equal(a.getRecall("Mock City", "c"), undefined);
+    const recall = { notes: [{ at: "2026-12-07T10:00:00.000Z", note: "n" }], promises: [{ at: "2026-12-07T10:00:00.000Z", by: "player" as const, text: "t" }] };
+    a.putRecall("Mock City", "c", recall);
+    assert.deepEqual(new FileStore(root).getRecall("Mock City", "c"), recall);
+    assert.equal(a.getRecall("Mock City", "d"), undefined);
+    assert.equal(a.getRecall("mock city", "c"), undefined);
+    assert.ok(!existsSync(join(root, "recall", "..", "escape.json")));
+  });
+
+  it("recall ids with odd characters, and pairs that would collide if joined naively, stay apart", () => {
+    const s = new FileStore(freshRoot());
+    const pairs: [string, string][] = [["../escape", "a/b"], ["con", "CON"], ["ŽluťoučkÝ kůň", "a.json"], ["a~b", "c"], ["a", "b~c"], ["a b", "c"], ["a", "b c"]];
+    pairs.forEach(([g, c], i) => s.putRecall(g, c, { notes: [{ at: "x", note: `n${i}` }], promises: [] }));
+    pairs.forEach(([g, c], i) => assert.equal(s.getRecall(g, c)?.notes[0]?.note, `n${i}`));
   });
 });

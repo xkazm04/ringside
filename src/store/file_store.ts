@@ -3,11 +3,11 @@ import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, re
 import { join } from "node:path";
 import type { Envelope } from "../protocol/types.ts";
 import type { CallPlan, OutboundLedger } from "../rules/types.ts";
-import type { GameSnapshot, RingsideStore, TranscriptLine } from "./types.ts";
+import type { GameSnapshot, RecallRecord, RingsideStore, TranscriptLine } from "./types.ts";
 
 type OutboxEnvelope = Envelope<"intent" | "call_summary">;
 
-const DIRS = ["snapshots", "outbox", "ledgers", "plans", "transcripts"] as const;
+const DIRS = ["snapshots", "outbox", "ledgers", "plans", "transcripts", "recall"] as const;
 type Dir = (typeof DIRS)[number];
 
 /** `RINGSIDE_HOME`, else `<cwd>/.ringside-data`. */
@@ -73,6 +73,13 @@ export class FileStore implements RingsideStore {
     return plans.sort((a, b) => (a.created_at === b.created_at ? cmp(a.plan_id, b.plan_id) : cmp(a.created_at, b.created_at)));
   }
 
+  getRecall(gameId: string, characterId: string): RecallRecord | undefined {
+    return this.#read<RecallRecord>("recall", recallKey(gameId, characterId), true);
+  }
+  putRecall(gameId: string, characterId: string, recall: RecallRecord): void {
+    this.#write("recall", recallKey(gameId, characterId), recall, true);
+  }
+
   appendTranscript(callId: string, line: TranscriptLine): void {
     const lines = this.getTranscript(callId);
     lines.push({ ...line });
@@ -82,18 +89,18 @@ export class FileStore implements RingsideStore {
     return this.#read<TranscriptLine[]>("transcripts", callId) ?? [];
   }
 
-  #path(dir: Dir, id: string): string {
-    return join(this.root, dir, `${encodeId(id)}.json`);
+  #path(dir: Dir, id: string, encoded: boolean): string {
+    return join(this.root, dir, `${encoded ? id : encodeId(id)}.json`);
   }
 
-  #read<T>(dir: Dir, id: string): T | undefined {
-    const file = this.#path(dir, id);
+  #read<T>(dir: Dir, id: string, encoded = false): T | undefined {
+    const file = this.#path(dir, id, encoded);
     if (!existsSync(file)) return undefined;
     return JSON.parse(readFileSync(file, "utf8")) as T;
   }
 
-  #write(dir: Dir, id: string, value: unknown): void {
-    const file = this.#path(dir, id);
+  #write(dir: Dir, id: string, value: unknown, encoded = false): void {
+    const file = this.#path(dir, id, encoded);
     const tmp = `${file}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
     const fd = openSync(tmp, "w");
     try {
@@ -116,6 +123,11 @@ export class FileStore implements RingsideStore {
       .map((f) => decodeURIComponent(f.slice(0, -".json".length)))
       .sort(cmp);
   }
+}
+
+/** Game and character encoded separately and joined with `~`, which encodeId never emits, so no two pairs collide. */
+function recallKey(gameId: string, characterId: string): string {
+  return `${encodeId(gameId)}~${encodeId(characterId)}`;
 }
 
 function cmp(a: string, b: string): number {

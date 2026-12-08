@@ -5,7 +5,7 @@ import type { Performer, ToolResult, ToolSpec, Turn } from "../performer/types.t
 import type { CallDirection, CallOutcome, CallSummary, CharacterSheet, Hello, Intent, WorldEvent } from "../protocol/types.ts";
 import { onInbound, recordPlaced } from "../rules/outbound.ts";
 import { type CallPlan, defaultLedger } from "../rules/types.ts";
-import type { RingsideStore, TranscriptLine } from "../store/types.ts";
+import { RECALL_CAP, type RingsideStore, type TranscriptLine } from "../store/types.ts";
 import { buildSystemPrompt } from "./prompt.ts";
 import { type SummaryParts, type Summarizer, performerSummarizer } from "./summary.ts";
 import { callTools, runTool } from "./tools.ts";
@@ -62,7 +62,8 @@ export class CallSession {
     this.sheet = sheet;
     this.#hello = snapshot.hello;
     const events: WorldEvent[] = snapshot.events;
-    this.#system = buildSystemPrompt({ sheet, hello: snapshot.hello, events, direction: options.direction, now: options.clock.now(), ...(options.plan ? { plan: options.plan } : {}) });
+    const recall = options.store.getRecall(options.gameId, sheet.id);
+    this.#system = buildSystemPrompt({ sheet, hello: snapshot.hello, events, direction: options.direction, now: options.clock.now(), ...(snapshot.result_facts?.[sheet.id] ? { resultFacts: snapshot.result_facts[sheet.id] } : {}), ...(recall ? { recall } : {}), ...(options.plan ? { plan: options.plan } : {}) });
     this.#tools = callTools(snapshot.hello);
   }
 
@@ -117,8 +118,21 @@ export class CallSession {
       promises: parts.promises,
       intent_ids: this.intents.map((i) => i.intent_id),
     };
+    this.#remember(parts);
     this.#o.link.deliver(this.#o.gameId, "call_summary", summary);
     return summary;
+  }
+
+  /** Keeps this call's notes and promises (newest last, capped) so the next call opens knowing them. */
+  #remember(parts: SummaryParts): void {
+    if (parts.memory_notes.length === 0 && parts.promises.length === 0) return;
+    const { store, gameId, clock } = this.#o;
+    const at = clock.now().toISOString();
+    const before = store.getRecall(gameId, this.sheet.id) ?? { notes: [], promises: [] };
+    store.putRecall(gameId, this.sheet.id, {
+      notes: [...before.notes, ...parts.memory_notes.map((note) => ({ at, note }))].slice(-RECALL_CAP),
+      promises: [...before.promises, ...parts.promises.map((p) => ({ at, by: p.by, text: p.text }))].slice(-RECALL_CAP),
+    });
   }
 
   async #exchange(userText: string): Promise<string> {

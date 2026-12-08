@@ -127,7 +127,7 @@ function resolveGame(store: RingsideStore, characterId: string, game: string | u
 
 /** The live control link when `serve` is running, else the outbox-writing StoreLink; logs which. */
 async function chooseLink(store: FileStore, gameId: string): Promise<GameLink> {
-  const live = gameId === "" ? undefined : await ControlLink.connect(store.root, gameId, systemClock);
+  const live = await ControlLink.connect(store.root, gameId, systemClock);
   if (live === undefined) {
     log("[ringside] serve is not running; requests wait in the outbox");
     return new StoreLink(store, systemClock);
@@ -183,7 +183,7 @@ async function miss(args: string[]): Promise<number> {
   if (positionals.length !== 1) throw new UsageError("miss <plan_id>");
   const store = new FileStore();
   const planId = positionals[0]!;
-  const link = await chooseLink(store, store.getPlan(planId)?.game_id ?? "");
+  const link = await chooseLink(store, ringingPlan(store, planId).game_id); // an unknown or stale plan fails here, before any link
   const deps = { store, link, sms: new FakeSms(), clock: systemClock, playerId: DEFAULT_PLAYER };
   let result: Awaited<ReturnType<typeof missPlan>>;
   try {

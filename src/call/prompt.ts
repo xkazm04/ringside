@@ -49,7 +49,7 @@ export function buildSystemPrompt(input: PromptInput): string {
   section(parts, "What you know", unique([...sheet.facts, ...(input.resultFacts ?? [])].map((f) => f.text), (t) => t));
   section(parts, "What has happened lately (phone-safe)", involving(input.events, sheet.id, input.now).map((e) => `${e.summary} (${e.kind})`));
   section(parts, "What you remember from earlier calls", unique([...sheet.memory, ...(input.recall?.notes ?? [])], (m) => m.note).map((m) => `${m.at.slice(0, 10)}: ${m.note}`));
-  section(parts, "Promises on the table", unique([...sheet.promises, ...(input.recall?.promises ?? [])], (p) => `${p.by}0000${p.text}`).map((p) => `${p.by === "player" ? "The player" : "You"} promised: ${p.text}`));
+  section(parts, "Promises on the table", unique([...sheet.promises, ...(input.recall?.promises ?? [])], (p) => JSON.stringify([p.by, p.text])).map((p) => `${p.by === "player" ? "The player" : "You"} promised: ${p.text}`));
   section(parts, "Things you can ask the game for (request_intent verbs)", input.hello.verbs.map((v) => verbLine(v.verb, v.args)));
   section(parts, "Rules of the line", RULES);
   return parts.join("\n\n");

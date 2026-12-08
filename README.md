@@ -29,6 +29,7 @@ What happens on a call:
 - The character only changes the game through the `request_intent` tool, which offers exactly the verbs the game declared in `hello`. An invalid verb or argument is refused and nothing is sent. A valid one is pre-checked against `hello.limits` (`precheck: pass|fail`) and queued in the outbox; the character commits only conditionally on a pass ("If the money's there, Friday.") and declines on a fail. The game's `intent_result` is the binding answer, and its facts reach the character on the next call.
 - A `lookup` tool asks the live game (1.5 s), else answers from the stored snapshot. The character fills the pause with a short line of its own.
 - On hang-up Ringside writes the call's summary, memory notes and promises, and queues `call_summary` with the ids of every intent made on the call.
+- An outbound ring left unanswered for `RINGSIDE_RING_SECONDS` (default 60) while `serve` runs counts as missed, exactly as if you had run `ringside miss`: the plan is missed, the player gets at most one SMS, outbound goes quiet until you call in, and the game hears `call_summary{outcome:"missed"}`. `ringside answer` on such a plan fails ("missed, not ringing").
 - While `serve` runs, `call`, `answer` and `miss` talk to it over a local control socket: a `lookup` really asks the live game, and the call's requests and summary reach a connected game at once (the bridge is then the only writer of the snapshot and outbox). With no `serve` running they write straight into the store's outbox, and the bridge resends the outbox when the game next says `hello`, so a call made while the game is closed reaches it at its next launch. Anything the bridge did not confirm is written to the outbox when the call ends; nothing a call produced is lost.
 
 ### Commands
@@ -54,6 +55,7 @@ What happens on a call:
 | `RINGSIDE_PORT` | `7461` | `serve` (`--port` wins) |
 | `RINGSIDE_TOKEN` | unset | `serve`: when set, a game's `hello.token` must match |
 | `RINGSIDE_DIRECTOR_MINUTES` | `30` | `serve`: minutes between director ticks |
+| `RINGSIDE_RING_SECONDS` | `60` | `serve`: a ring left unanswered this long counts as missed |
 | `RINGSIDE_MODEL` | `claude-haiku-5-5` | `call`, `answer` |
 | `ANTHROPIC_API_KEY` | none | `call`, `answer`; without it they print one line and exit 2 |
 

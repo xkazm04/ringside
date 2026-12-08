@@ -7,7 +7,7 @@ import { parseArgs } from "node:util";
 import { ControlLink, removeBridgeInfo, writeBridgeInfo } from "../bridge/control.ts";
 import type { GameLink } from "../bridge/link.ts";
 import { BridgeServer, DEFAULT_PORT } from "../bridge/server.ts";
-import { directorTick, missPlan, planNow, ringingPlan } from "../call/plans.ts";
+import { directorTick, expireRinging, missPlan, planNow, ringingPlan } from "../call/plans.ts";
 import { CallSession, DEFAULT_PLAYER } from "../call/session.ts";
 import { StoreLink } from "../call/store_link.ts";
 import { systemClock } from "../clock.ts";
@@ -65,6 +65,13 @@ function minutesFromEnv(): number {
   return minutes;
 }
 
+function ringSecondsFromEnv(): number {
+  const raw = process.env.RINGSIDE_RING_SECONDS;
+  const seconds = raw === undefined || raw === "" ? 60 : Number(raw);
+  if (!(seconds > 0)) throw new UsageError(`RINGSIDE_RING_SECONDS must be a positive number, not ${raw}`);
+  return seconds;
+}
+
 function portFrom(value: string | boolean | undefined): number {
   const raw = typeof value === "string" ? value : (process.env.RINGSIDE_PORT ?? String(DEFAULT_PORT));
   const port = Number(raw);
@@ -77,13 +84,14 @@ async function serve(args: string[]): Promise<number> {
   const store = new FileStore();
   const token = process.env.RINGSIDE_TOKEN;
   const minutes = minutesFromEnv();
+  const ringSeconds = ringSecondsFromEnv();
   const controlToken = randomBytes(32).toString("hex");
   const bridge = new BridgeServer({ store, port: portFrom(values.port), controlToken, ...(token !== undefined && token !== "" ? { token } : {}) });
   bridge.onEvent((e, gameId) => log(`[ringside] ${gameId} event ${e.id} (${e.kind}, urgency ${e.urgency}): ${e.summary}`));
   const { port } = await bridge.start();
   const info = { pid: process.pid, port, token: controlToken };
   writeBridgeInfo(store.root, info); // lets `call` / `answer` / `miss` reach this bridge
-  log(`[ringside] bridge on ws://127.0.0.1:${port}${token ? " (token required)" : ""}; data in ${store.root}; director every ${minutes} min`);
+  log(`[ringside] bridge on ws://127.0.0.1:${port}${token ? " (token required)" : ""}; data in ${store.root}; director every ${minutes} min; a ring unanswered for ${ringSeconds} s counts as missed`);
   const phone = new FakePhone();
   let busy = false;
   const tick = async () => {
@@ -97,13 +105,30 @@ async function serve(args: string[]): Promise<number> {
       busy = false;
     }
   };
+  const sms = new FakeSms();
+  const expire = async () => {
+    if (busy) return;
+    busy = true;
+    try {
+      for (const { plan, smsSent } of await expireRinging({ store, link: bridge, sms, clock: systemClock, playerId: DEFAULT_PLAYER }, ringSeconds)) {
+        log(`[ringside] plan ${plan.plan_id} (${plan.character_id}) rang out: missed${smsSent ? "; one SMS sent" : "; no SMS"}`);
+      }
+    } catch (err) {
+      log(`[ringside] ring expiry failed: ${(err as Error).message}`);
+    } finally {
+      busy = false;
+    }
+  };
   const timer = setInterval(() => void tick(), minutes * 60_000);
+  const expiryTimer = setInterval(() => void expire(), Math.min(5, ringSeconds) * 1000);
+  void expire(); // rings left over from an earlier run expire on the first check
   await new Promise<void>((resolve) => {
     const stop = () => resolve();
     process.once("SIGINT", stop);
     process.once("SIGTERM", stop);
   });
   clearInterval(timer);
+  clearInterval(expiryTimer);
   await bridge.stop();
   removeBridgeInfo(store.root, info);
   log("[ringside] stopped");

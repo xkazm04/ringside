@@ -57,6 +57,23 @@ export async function missPlan(deps: MissDeps, planId: string): Promise<{ plan: 
   return { plan, smsSent: !before && next.sms_after_miss_sent, summary };
 }
 
+/**
+ * A ring nobody answered counts as a miss: every ringing plan whose `rang_at` (else `created_at`, for rings
+ * from before rang_at existed) is at least `ringSeconds` old is missed through `missPlan`.
+ * Known race: `ringside answer` in another process at the very moment serve expires the plan is last-writer-wins; there is no locking.
+ */
+export async function expireRinging(deps: MissDeps, ringSeconds: number): Promise<Array<{ plan: CallPlan; smsSent: boolean }>> {
+  const now = deps.clock.now().getTime();
+  const expired: Array<{ plan: CallPlan; smsSent: boolean }> = [];
+  for (const plan of deps.store.listPlans()) {
+    if (plan.status !== "ringing") continue;
+    if (now - Date.parse(plan.rang_at ?? plan.created_at) < ringSeconds * 1000) continue;
+    const { plan: missed, smsSent } = await missPlan(deps, plan.plan_id);
+    expired.push({ plan: missed, smsSent });
+  }
+  return expired;
+}
+
 export interface TickDeps {
   store: RingsideStore;
   phone: PhoneAdapter;

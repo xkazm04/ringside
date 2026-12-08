@@ -93,6 +93,14 @@ test("cli: director --once --place blocks without a verified number, rings with 
   assert.equal(new FileStore(dir).listOutbox("gtai")[0]?.type, "call_summary");
 });
 
+test("cli: answer on a plan that already rang out exits 1 with 'missed, not ringing'", (t) => {
+  const dir = home(t);
+  new FileStore(dir).putPlan({ plan_id: "p9", game_id: "gtai", event_id: "e1", character_id: "fixer", goal: "g", created_at: "2026-12-07T12:00:00.000Z", status: "missed" });
+  const r = cli(dir, ["answer", "p9"], { ANTHROPIC_API_KEY: "not-a-real-key" }); // fails on the plan before any model call
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /plan p9 is missed, not ringing/);
+});
+
 test("cli: call without ANTHROPIC_API_KEY is one stderr line and exit 2", (t) => {
   const dir = home(t);
   seed(dir);

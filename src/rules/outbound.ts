@@ -183,6 +183,7 @@ export async function placeOutbound(deps: PlaceDeps, plan: CallPlan): Promise<Ca
     return plan;
   }
   plan.status = "ringing";
+  plan.rang_at = clock.now().toISOString();
   delete plan.blocked_by;
   store.putPlan(plan);
   store.putLedger(playerId, recordPlaced(ledger, plan, false, clock));

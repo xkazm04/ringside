@@ -22,6 +22,8 @@ export interface CallPlan {
   created_at: string;
   status: PlanStatus;
   blocked_by?: RuleId;
+  /** ISO time the phone rang (not a wire type); an unanswered ring expires from here. */
+  rang_at?: string;
 }
 
 export type RuleId =

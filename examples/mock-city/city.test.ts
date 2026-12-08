@@ -36,7 +36,7 @@ describe("mock city end to end", () => {
     await bridge.stop();
   });
 
-  it("a delivered delay_delivery is decided by the city, lands as a fact on the sheet, and is acked", async () => {
+  it("a delivered delay_delivery is decided by the city, is kept as a fact for the character, and is acked", async () => {
     const snapshot = store.getSnapshot(CITY_ID)!;
     const args = { days: 3 };
     const intent: Intent = {
@@ -46,10 +46,10 @@ describe("mock city end to end", () => {
     assert.equal(intent.precheck, "pass");
     bridge.deliver(CITY_ID, "intent", intent);
 
-    await waitFor("result fact", () => (store.getSnapshot(CITY_ID)?.sheets.harbour_master?.facts.length ?? 0) > 1);
+    await waitFor("result fact", () => (store.getSnapshot(CITY_ID)?.result_facts?.harbour_master?.length ?? 0) > 1);
     await waitFor("ack", () => store.listOutbox(CITY_ID).length === 0);
     assert.equal(city.shipment_day, 7);
-    assert.deepEqual(store.getSnapshot(CITY_ID)?.sheets.harbour_master?.facts.slice(1), [
+    assert.deepEqual(store.getSnapshot(CITY_ID)?.result_facts?.harbour_master, [
       { text: "The tulip shipment now arrives on day 7.", source: "mock-city" },
       { text: "Result of delay_delivery: accepted - shipment moved by 3 days", source: "intent_result" },
     ]);
@@ -59,10 +59,10 @@ describe("mock city end to end", () => {
     bridge.deliver(CITY_ID, "intent", {
       intent_id: "int-2", call_id: "call-2", character_id: "florist", verb: "pay", args: { amount: 450 }, excerpt: "I'll pay it all.", precheck: "pass",
     });
-    await waitFor("rejected", () => store.getSnapshot(CITY_ID)?.sheets.florist?.facts.some((f) => f.text.startsWith("Result of pay")) === true);
+    await waitFor("rejected", () => store.getSnapshot(CITY_ID)?.result_facts?.florist?.some((f) => f.text.startsWith("Result of pay")) === true);
     await waitFor("ack", () => store.listOutbox(CITY_ID).length === 0);
     assert.equal(city.cash, 300);
-    assert.equal(store.getSnapshot(CITY_ID)?.sheets.florist?.facts.at(-1)?.text, "Result of pay: rejected - only 300 in the till");
+    assert.equal(store.getSnapshot(CITY_ID)?.result_facts?.florist?.at(-1)?.text, "Result of pay: rejected - only 300 in the till");
   });
 
   it("answers queries and its scripted events pass through the gate", async () => {

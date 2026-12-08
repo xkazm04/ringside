@@ -17,7 +17,7 @@ async function waitFor(what: string, cond: () => boolean, ms = 3000): Promise<vo
   }
 }
 
-test("call offline: a CLI call while the game is closed reaches it at its next hello, and the result reaches the sheet", async () => {
+test("call offline: a CLI call while the game is closed reaches it at its next hello, and the result reaches the character", async () => {
   const clock = new FakeClock("2026-12-07T12:00:00.000Z");
   const store = new MemoryStore();
   const bridge = new BridgeServer({ store, port: 0, clock, log: () => {} });
@@ -48,8 +48,8 @@ test("call offline: a CLI call while the game is closed reaches it at its next h
     await back.connect();
     try {
       await waitFor("the outbox to be acked", () => store.listOutbox(CITY_ID).length === 0);
-      await waitFor("the result fact", () => store.getSnapshot(CITY_ID)!.sheets.harbour_master!.facts.some((f) => f.source === "intent_result"));
-      const facts = store.getSnapshot(CITY_ID)!.sheets.harbour_master!.facts.map((f) => f.text);
+      await waitFor("the result fact", () => (store.getSnapshot(CITY_ID)!.result_facts?.harbour_master ?? []).some((f) => f.source === "intent_result"));
+      const facts = (store.getSnapshot(CITY_ID)!.result_facts?.harbour_master ?? []).map((f) => f.text);
       assert.ok(facts.includes("Result of pay: accepted - paid 120"), facts.join(" | "));
       assert.equal(back.cash, 180);
     } finally {

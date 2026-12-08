@@ -27,6 +27,8 @@ export const BRIDGE_HOST = "127.0.0.1";
 export const DEFAULT_PORT = 7461;
 export const DEFAULT_ASK_TIMEOUT_MS = 1500;
 export const MAX_EVENTS = 200;
+/** Facts from intent_results kept per character (newest last); the bridge is their only writer. */
+export const MAX_RESULT_FACTS = 30;
 export { MAX_SENT_INTENTS };
 const MAX_FRAME_BYTES = 1 << 20;
 
@@ -346,10 +348,12 @@ export class BridgeServer implements GameLink {
       if (sent === undefined) return this.#log(`intent_result for unknown intent ${result.intent_id}`);
       if (sent.resolved) return this.#log(`duplicate intent_result for ${result.intent_id} ignored`);
       sent.resolved = true;
-      const sheet = s.sheets[sent.character_id];
-      if (sheet === undefined) return this.#log(`intent_result for ${result.intent_id}: no sheet for ${sent.character_id}`);
+      // Kept beside the sheet, not in it: a character_sheet replaces sheets[id] whole, and these must survive that.
       const verdict = result.accepted ? "accepted" : "rejected";
-      sheet.facts.push(...result.new_facts, { text: `Result of ${sent.verb}: ${verdict} - ${result.reason}`, source: "intent_result" });
+      const facts = (s.result_facts ??= {});
+      const list = (facts[sent.character_id] ??= []);
+      list.push(...result.new_facts, { text: `Result of ${sent.verb}: ${verdict} - ${result.reason}`, source: "intent_result" });
+      if (list.length > MAX_RESULT_FACTS) list.splice(0, list.length - MAX_RESULT_FACTS);
     });
   }
 

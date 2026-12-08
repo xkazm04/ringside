@@ -315,7 +315,7 @@ describe("BridgeServer as GameLink", () => {
     assert.equal(store.listOutbox("town").length, 1);
   });
 
-  it("applies intent_result to the intent's character, even after the intent was acked, once", async () => {
+  it("keeps intent_result facts for the intent's character beside the sheet, even after the intent was acked, once", async () => {
     const { client, server, store } = await setup();
     const c = client();
     await c.hello();
@@ -330,11 +330,16 @@ describe("BridgeServer as GameLink", () => {
     c.send("intent_result", { ...result, intent_id: "never-sent" });
     c.send("world_event", event("marker"));
     await waitFor("marker", () => store.getSnapshot("town")?.events.length === 1);
-    assert.deepEqual(store.getSnapshot("town")?.sheets.clerk?.facts, [
+    assert.deepEqual(store.getSnapshot("town")?.result_facts?.clerk, [
       { text: "The till holds 20.", source: "game" },
       { text: "Result of pay: rejected - only 20 in the till", source: "intent_result" },
     ]);
     assert.equal((store.getSnapshot("town") as BridgeSnapshot).sent_intents?.[0]?.resolved, true);
+    assert.deepEqual(store.getSnapshot("town")?.sheets.clerk?.facts, [], "the sheet itself is left as the game sent it");
+    // A resent sheet replaces sheets.clerk whole; the result facts live beside it and survive.
+    c.send("character_sheet", { ...SHEET, persona: "resent" });
+    await waitFor("resent sheet", () => store.getSnapshot("town")?.sheets.clerk?.persona === "resent");
+    assert.equal(store.getSnapshot("town")?.result_facts?.clerk?.length, 2);
   });
 
   it("ask resolves with the game's query_result", async () => {

@@ -75,8 +75,8 @@ describe("ControlLink end to end", () => {
     assert.match(lookup.answer, /300 in the till/);
 
     await waitFor("the city paid", () => city.cash === 260);
-    await waitFor("intent_result applied to the stored sheet", () =>
-      store.getSnapshot(CITY_ID)!.sheets.harbour_master!.facts.some((f) => f.text.includes("paid 40")),
+    await waitFor("intent_result kept for the character", () =>
+      (store.getSnapshot(CITY_ID)!.result_facts?.harbour_master ?? []).some((f) => f.text.includes("paid 40")),
     );
 
     const summary = await call.hangUp("completed");

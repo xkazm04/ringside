@@ -1,8 +1,11 @@
 #!/usr/bin/env node
 // The ringside CLI. stdout carries what the user asked for (call text, RING lines, JSON plans, codes);
 // every log goes to stderr. Exit codes: 0 ok, 1 usage or runtime error, 2 no model key.
+import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { parseArgs } from "node:util";
+import { ControlLink, removeBridgeInfo, writeBridgeInfo } from "../bridge/control.ts";
+import type { GameLink } from "../bridge/link.ts";
 import { BridgeServer, DEFAULT_PORT } from "../bridge/server.ts";
 import { directorTick, missPlan, planNow, ringingPlan } from "../call/plans.ts";
 import { CallSession, DEFAULT_PLAYER } from "../call/session.ts";
@@ -74,9 +77,12 @@ async function serve(args: string[]): Promise<number> {
   const store = new FileStore();
   const token = process.env.RINGSIDE_TOKEN;
   const minutes = minutesFromEnv();
-  const bridge = new BridgeServer({ store, port: portFrom(values.port), ...(token !== undefined && token !== "" ? { token } : {}) });
+  const controlToken = randomBytes(32).toString("hex");
+  const bridge = new BridgeServer({ store, port: portFrom(values.port), controlToken, ...(token !== undefined && token !== "" ? { token } : {}) });
   bridge.onEvent((e, gameId) => log(`[ringside] ${gameId} event ${e.id} (${e.kind}, urgency ${e.urgency}): ${e.summary}`));
   const { port } = await bridge.start();
+  const info = { pid: process.pid, port, token: controlToken };
+  writeBridgeInfo(store.root, info); // lets `call` / `answer` / `miss` reach this bridge
   log(`[ringside] bridge on ws://127.0.0.1:${port}${token ? " (token required)" : ""}; data in ${store.root}; director every ${minutes} min`);
   const phone = new FakePhone();
   let busy = false;
@@ -99,6 +105,7 @@ async function serve(args: string[]): Promise<number> {
   });
   clearInterval(timer);
   await bridge.stop();
+  removeBridgeInfo(store.root, info);
   log("[ringside] stopped");
   return 0;
 }
@@ -118,10 +125,22 @@ function resolveGame(store: RingsideStore, characterId: string, game: string | u
   throw new UsageError(`"${characterId}" exists in ${games.join(", ")}: pick one with --game`);
 }
 
-async function runSession(store: RingsideStore, performer: Performer, opts: { gameId: string; characterId: string; plan?: CallPlan }): Promise<number> {
+/** The live control link when `serve` is running, else the outbox-writing StoreLink; logs which. */
+async function chooseLink(store: FileStore, gameId: string): Promise<GameLink> {
+  const live = gameId === "" ? undefined : await ControlLink.connect(store.root, gameId, systemClock);
+  if (live === undefined) {
+    log("[ringside] serve is not running; requests wait in the outbox");
+    return new StoreLink(store, systemClock);
+  }
+  log(live.isConnected(gameId) ? "[ringside] live: the game is connected through serve" : "[ringside] serve is running; the game is offline");
+  return live;
+}
+
+async function runSession(store: FileStore, performer: Performer, opts: { gameId: string; characterId: string; plan?: CallPlan }): Promise<number> {
+  const link = await chooseLink(store, opts.gameId);
   const session = new CallSession({
     store,
-    link: new StoreLink(store, systemClock),
+    link,
     performer,
     clock: systemClock,
     gameId: opts.gameId,
@@ -132,7 +151,11 @@ async function runSession(store: RingsideStore, performer: Performer, opts: { ga
   });
   const interactive = process.stdin.isTTY === true;
   if (interactive) log(`[ringside] on the line with ${session.sheet.name}; /hangup to end`);
-  await talk(session, { input: process.stdin, write: (t) => process.stdout.write(t), log, interactive });
+  try {
+    await talk(session, { input: process.stdin, write: (t) => process.stdout.write(t), log, interactive });
+  } finally {
+    await link.close?.();
+  }
   return 0;
 }
 
@@ -159,8 +182,15 @@ async function miss(args: string[]): Promise<number> {
   const { positionals } = parse(args, {});
   if (positionals.length !== 1) throw new UsageError("miss <plan_id>");
   const store = new FileStore();
-  const deps = { store, link: new StoreLink(store, systemClock), sms: new FakeSms(), clock: systemClock, playerId: DEFAULT_PLAYER };
-  const result = await missPlan(deps, positionals[0]!);
+  const planId = positionals[0]!;
+  const link = await chooseLink(store, store.getPlan(planId)?.game_id ?? "");
+  const deps = { store, link, sms: new FakeSms(), clock: systemClock, playerId: DEFAULT_PLAYER };
+  let result: Awaited<ReturnType<typeof missPlan>>;
+  try {
+    result = await missPlan(deps, planId);
+  } finally {
+    await link.close?.();
+  }
   out(`missed ${result.plan.plan_id} (${result.plan.character_id}); ${result.smsSent ? "one SMS sent" : "no SMS (one was already sent since the last inbound call)"}`);
   return 0;
 }

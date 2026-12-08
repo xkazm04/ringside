@@ -1,4 +1,4 @@
-import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { type IncomingMessage, type Server, createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Duplex } from "node:stream";
@@ -19,14 +19,15 @@ import {
   type WorldEvent,
 } from "../protocol/types.ts";
 import type { GameSnapshot, RingsideStore, SentIntent } from "../store/types.ts";
-import type { GameLink } from "./link.ts";
+import { sameToken, parseControlFrame, type ControlIn, type ControlOut } from "./control.ts";
+import { type GameLink, MAX_SENT_INTENTS } from "./link.ts";
 import { closedVerbProblem } from "./precheck.ts";
 
 export const BRIDGE_HOST = "127.0.0.1";
 export const DEFAULT_PORT = 7461;
 export const DEFAULT_ASK_TIMEOUT_MS = 1500;
 export const MAX_EVENTS = 200;
-export const MAX_SENT_INTENTS = 200;
+export { MAX_SENT_INTENTS };
 const MAX_FRAME_BYTES = 1 << 20;
 
 /** Kept as an alias: the sent-intent history now lives on GameSnapshot itself. */
@@ -39,6 +40,8 @@ export interface BridgeServerOptions {
   port?: number;
   /** When set and non-empty, `hello.token` must equal it. */
   token?: string;
+  /** Secret for the local `/control` channel (bridge.json); without it `/control` is refused. */
+  controlToken?: string;
   clock?: Clock;
   /** Content gate; default `gateEvent` with DEFAULT_GATE. A gate that throws drops the event. */
   gate?: (event: WorldEvent) => WorldEvent | undefined;
@@ -59,6 +62,7 @@ export class BridgeServer implements GameLink {
   readonly #store: RingsideStore;
   readonly #port: number;
   readonly #token: string | undefined;
+  readonly #controlToken: string | undefined;
   readonly #clock: Clock;
   readonly #gate: (event: WorldEvent) => WorldEvent | undefined;
   readonly #log: (line: string) => void;
@@ -66,6 +70,8 @@ export class BridgeServer implements GameLink {
   readonly #bound = new Map<WebSocket, string>();
   readonly #asks = new Map<string, PendingAsk>();
   readonly #listeners = new Set<EventListener>();
+  /** Control sockets and the games each watches. */
+  readonly #controls = new Map<WebSocket, Set<string>>();
   #http: Server | undefined;
   #wss: WebSocketServer | undefined;
 
@@ -73,6 +79,7 @@ export class BridgeServer implements GameLink {
     this.#store = options.store;
     this.#port = options.port ?? DEFAULT_PORT;
     this.#token = options.token === "" ? undefined : options.token;
+    this.#controlToken = options.controlToken === "" ? undefined : options.controlToken;
     this.#clock = options.clock ?? systemClock;
     this.#gate = options.gate ?? ((e) => gateEvent(e, DEFAULT_GATE));
     this.#log = options.log ?? ((line) => process.stderr.write(`[ringside bridge] ${line}\n`));
@@ -86,6 +93,15 @@ export class BridgeServer implements GameLink {
       // Browsers always send Origin, game clients do not: a web page must not drive the bridge.
       if (req.headers.origin !== undefined) {
         socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+        return;
+      }
+      if (new URL(req.url ?? "/", "http://bridge").pathname === "/control") {
+        const given = /^Bearer (.+)$/.exec(req.headers.authorization ?? "")?.[1];
+        if (this.#controlToken === undefined || !sameToken(given, this.#controlToken)) {
+          socket.end("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+          return;
+        }
+        wss.handleUpgrade(req, socket, head, (ws) => this.#acceptControl(ws));
         return;
       }
       wss.handleUpgrade(req, socket, head, (ws) => this.#accept(ws));
@@ -129,10 +145,19 @@ export class BridgeServer implements GameLink {
   deliver(gameId: string, type: "intent", body: Intent): string;
   deliver(gameId: string, type: "call_summary", body: CallSummary): string;
   deliver(gameId: string, type: "intent" | "call_summary", body: Intent | CallSummary): string {
+    return this.deliverEnvelope(gameId, makeEnvelope(type, body as never, this.#clock) as Envelope<"intent" | "call_summary">);
+  }
+
+  /**
+   * Queues a PRE-MINTED intent or call_summary envelope (until ack) and sends it now if the game is connected:
+   * the closed-verb check, outbox dedupe and sent_intents bookkeeping `deliver` has. Returns the envelope id.
+   */
+  deliverEnvelope(gameId: string, envelope: Envelope<"intent" | "call_summary">): string {
     const outbox = this.#store.listOutbox(gameId);
-    let envelope: Envelope<"intent" | "call_summary">;
-    if (type === "intent") {
-      const intent = body as Intent;
+    const same = outbox.find((e) => e.id === envelope.id);
+    if (same !== undefined) return same.id;
+    if (envelope.type === "intent") {
+      const intent = envelope.body as Intent;
       const snapshot = this.#snapshot(gameId);
       if (snapshot === undefined) throw new Error(`deliver: game ${gameId} has never sent hello, so it has no verbs`);
       const problem = closedVerbProblem(snapshot.hello, intent.verb, intent.args);
@@ -141,15 +166,13 @@ export class BridgeServer implements GameLink {
       if (queued !== undefined) return queued.id;
       const sent = snapshot.sent_intents?.find((s) => s.intent_id === intent.intent_id);
       if (sent !== undefined) return sent.envelope_id;
-      envelope = makeEnvelope("intent", intent, this.#clock);
       const history = [...(snapshot.sent_intents ?? []), sentIntent(intent, envelope.id)].slice(-MAX_SENT_INTENTS);
       const next: BridgeSnapshot = { ...snapshot, sent_intents: history };
       this.#store.putSnapshot(next);
     } else {
-      const summary = body as CallSummary;
+      const summary = envelope.body as CallSummary;
       const queued = outbox.find((e) => e.type === "call_summary" && (e.body as CallSummary).call_id === summary.call_id);
       if (queued !== undefined) return queued.id;
-      envelope = makeEnvelope("call_summary", summary, this.#clock);
     }
     this.#store.enqueueOutbox(gameId, envelope);
     const ws = this.#games.get(gameId);
@@ -183,6 +206,53 @@ export class BridgeServer implements GameLink {
     });
     ws.on("error", (err) => this.#log(`socket error: ${err.message}`));
     ws.on("close", () => this.#unbind(ws));
+  }
+
+  // ---- control channel (CLI calls; internal JSON, not protocol v1) ----
+
+  #acceptControl(ws: WebSocket): void {
+    this.#controls.set(ws, new Set());
+    ws.on("message", (data, isBinary) => {
+      try {
+        const parsed = parseControlFrame(isBinary ? undefined : data.toString());
+        if (!parsed.ok) return this.#log(`bad control frame ignored: ${parsed.error}`);
+        this.#onControl(ws, parsed.frame);
+      } catch (err) {
+        this.#log(`control frame handling failed: ${(err as Error).message}`);
+      }
+    });
+    ws.on("error", (err) => this.#log(`control socket error: ${err.message}`));
+    ws.on("close", () => this.#controls.delete(ws));
+  }
+
+  #onControl(ws: WebSocket, frame: ControlIn): void {
+    switch (frame.op) {
+      case "watch":
+        this.#controls.get(ws)?.add(frame.game_id);
+        return this.#sendControl(ws, { op: "status", game_id: frame.game_id, connected: this.isConnected(frame.game_id) });
+      case "deliver":
+        try {
+          this.deliverEnvelope(frame.game_id, frame.envelope);
+          return this.#sendControl(ws, { op: "delivered", envelope_id: frame.envelope.id });
+        } catch (err) {
+          return this.#sendControl(ws, { op: "refused", envelope_id: frame.envelope.id, reason: (err as Error).message });
+        }
+      case "ask":
+        void this.ask(frame.game_id, frame.character_id, frame.call_id, frame.question, frame.timeout_ms).then((answer) =>
+          this.#sendControl(ws, { op: "answer", req_id: frame.req_id, ...(answer !== undefined ? { answer } : {}) }),
+        );
+        return;
+    }
+  }
+
+  #sendControl(ws: WebSocket, message: ControlOut): void {
+    if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message));
+  }
+
+  /** Tells every control socket watching `gameId` whether the game is connected now. */
+  #notify(gameId: string): void {
+    const connected = this.isConnected(gameId);
+    for (const [ws, watched] of this.#controls) if (watched.has(gameId)) this.#sendControl(ws, { op: "status", game_id: gameId, connected });
   }
 
   #onFrame(ws: WebSocket, raw: string | undefined): void {
@@ -232,6 +302,7 @@ export class BridgeServer implements GameLink {
     }
     this.#games.set(gameId, ws);
     this.#bound.set(ws, gameId);
+    this.#notify(gameId);
 
     const { token: _secret, ...stored } = hello; // the token is a secret: never persisted
     const existing = this.#snapshot(gameId);
@@ -288,6 +359,7 @@ export class BridgeServer implements GameLink {
     this.#bound.delete(ws);
     if (this.#games.get(gameId) !== ws) return;
     this.#games.delete(gameId);
+    this.#notify(gameId);
     for (const [id, ask] of this.#asks) {
       if (ask.gameId !== gameId) continue;
       clearTimeout(ask.timer);
@@ -323,10 +395,4 @@ export class BridgeServer implements GameLink {
 
 function sentIntent(intent: Intent, envelopeId: string): SentIntent {
   return { intent_id: intent.intent_id, envelope_id: envelopeId, character_id: intent.character_id, verb: intent.verb, resolved: false };
-}
-
-function sameToken(given: string | undefined, wanted: string): boolean {
-  if (given === undefined) return false;
-  const digest = (s: string) => createHash("sha256").update(s).digest();
-  return timingSafeEqual(digest(given), digest(wanted));
 }

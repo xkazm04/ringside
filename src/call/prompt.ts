@@ -8,6 +8,8 @@ export interface PromptInput {
   events: WorldEvent[];
   direction: CallDirection;
   plan?: CallPlan;
+  /** The current time from the session's Clock: events whose `expires_at` is at or before it are left out. */
+  now: Date;
 }
 
 const RULES = [
@@ -38,8 +40,9 @@ export function buildSystemPrompt(input: PromptInput): string {
   } else {
     parts.push("The player called you. Answer the phone the way you would.");
   }
+  if (input.hello.now_game !== undefined) parts.push(`Now, in the story: ${input.hello.now_game}`);
   section(parts, "What you know", sheet.facts.map((f) => f.text));
-  section(parts, "What has happened lately (phone-safe)", involving(input.events, sheet.id).map((e) => `${e.summary} (${e.kind})`));
+  section(parts, "What has happened lately (phone-safe)", involving(input.events, sheet.id, input.now).map((e) => `${e.summary} (${e.kind})`));
   section(parts, "What you remember from earlier calls", sheet.memory.map((m) => `${m.at.slice(0, 10)}: ${m.note}`));
   section(parts, "Promises on the table", sheet.promises.map((p) => `${p.by === "player" ? "The player" : "You"} promised: ${p.text}`));
   section(parts, "Things you can ask the game for (request_intent verbs)", input.hello.verbs.map((v) => verbLine(v.verb, v.args)));
@@ -52,8 +55,13 @@ function section(parts: string[], title: string, lines: string[]): void {
   parts.push(`${title}:\n${lines.map((l) => `- ${l}`).join("\n")}`);
 }
 
-function involving(events: WorldEvent[], characterId: string): WorldEvent[] {
-  return events.filter((e) => e.involved.includes(characterId));
+/** The character's events that have not expired; an unparseable `expires_at` counts as never expiring. */
+function involving(events: WorldEvent[], characterId: string, now: Date): WorldEvent[] {
+  return events.filter((e) => {
+    if (!e.involved.includes(characterId)) return false;
+    const expires = e.expires_at === undefined ? Number.NaN : Date.parse(e.expires_at);
+    return Number.isNaN(expires) || expires > now.getTime();
+  });
 }
 
 export function verbLine(verb: string, args: Record<string, string>): string {

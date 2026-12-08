@@ -291,7 +291,7 @@ test("call: missing twice sends exactly one SMS and tells the game both calls we
 test("prompt: carries the sheet, the character's own gated events, memory, promises, verbs and the rules", () => {
   const { store } = seeded();
   const snap = store.getSnapshot(GAME)!;
-  const prompt = buildSystemPrompt({ sheet: MARA, hello: snap.hello, events: snap.events, direction: "inbound" });
+  const prompt = buildSystemPrompt({ sheet: MARA, hello: snap.hello, events: snap.events, direction: "inbound", now: new Date(NOW) });
   for (const needle of [
     "Mara Quist",
     "Speak English",
@@ -311,8 +311,24 @@ test("prompt: carries the sheet, the character's own gated events, memory, promi
     assert.ok(prompt.includes(needle), `prompt lacks: ${needle}`);
   }
   assert.ok(!prompt.includes("florist's rent"), "an event the character is not involved in leaks into the prompt");
-  assert.match(buildSystemPrompt({ sheet: { ...MARA, language: "cs" }, hello: HELLO, events: [], direction: "inbound" }), /Speak Czech/);
-  assert.match(buildSystemPrompt({ sheet: { ...MARA, language: "Klingon" }, hello: HELLO, events: [], direction: "inbound" }), /Speak Klingon/);
+  assert.match(buildSystemPrompt({ sheet: { ...MARA, language: "cs" }, hello: HELLO, events: [], direction: "inbound", now: new Date(NOW) }), /Speak Czech/);
+  assert.match(buildSystemPrompt({ sheet: { ...MARA, language: "Klingon" }, hello: HELLO, events: [], direction: "inbound", now: new Date(NOW) }), /Speak Klingon/);
+});
+
+test("prompt: shows the story's time when the game supplied it, and no line when it did not", () => {
+  const withTime = buildSystemPrompt({ sheet: MARA, hello: { ...HELLO, now_game: "day 1" }, events: [], direction: "inbound", now: new Date(NOW) });
+  assert.match(withTime, /^Now, in the story: day 1$/m);
+  const without = buildSystemPrompt({ sheet: MARA, hello: HELLO, events: [], direction: "inbound", now: new Date(NOW) });
+  assert.ok(!without.includes("Now, in the story"));
+});
+
+test("prompt: an event past its expires_at is dropped; an unexpired and a never-expiring one stay", () => {
+  const ev = (id: string, expires_at?: string) => ({ id, kind: "k", involved: [MARA.id], summary: `news ${id}`, rating: 0 as const, urgency: 1, ...(expires_at ? { expires_at } : {}) });
+  const events = [ev("old", "2026-12-07T11:00:00.000Z"), ev("exact", NOW), ev("fresh", "2026-12-09T00:00:00.000Z"), ev("forever")];
+  const prompt = buildSystemPrompt({ sheet: MARA, hello: HELLO, events, direction: "inbound", now: new Date(NOW) });
+  assert.ok(!prompt.includes("news old"));
+  assert.ok(!prompt.includes("news exact"), "expiry at exactly now counts as expired");
+  assert.ok(prompt.includes("news fresh") && prompt.includes("news forever"));
 });
 
 test("call: a model that keeps calling tools is cut off after MAX_TOOL_ROUNDS with error results", async () => {

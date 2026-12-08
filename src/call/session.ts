@@ -62,7 +62,7 @@ export class CallSession {
     this.sheet = sheet;
     this.#hello = snapshot.hello;
     const events: WorldEvent[] = snapshot.events;
-    this.#system = buildSystemPrompt({ sheet, hello: snapshot.hello, events, direction: options.direction, ...(options.plan ? { plan: options.plan } : {}) });
+    this.#system = buildSystemPrompt({ sheet, hello: snapshot.hello, events, direction: options.direction, now: options.clock.now(), ...(options.plan ? { plan: options.plan } : {}) });
     this.#tools = callTools(snapshot.hello);
   }
 

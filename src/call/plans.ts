@@ -66,7 +66,7 @@ export interface TickDeps {
   gameId?: string;
 }
 
-/** Plans the calls the director wants right now, without storing them (a dry run). */
+/** The call the director would attempt right now per game, without storing it (a dry run); a retry carries its existing plan_id. */
 export function planNow(store: RingsideStore, clock: Clock, gameId?: string): CallPlan[] {
   const games = gameId !== undefined ? [gameId] : store.listGames();
   const plans: CallPlan[] = [];
@@ -78,7 +78,7 @@ export function planNow(store: RingsideStore, clock: Clock, gameId?: string): Ca
   return plans;
 }
 
-/** One director tick: plan, then place every plan under the outbound rules (blocked plans are stored as blocked). */
+/** One director tick: pick at most one attempt per game (a new plan or a retried blocked one) and place it under the outbound rules. */
 export async function directorTick(deps: TickDeps): Promise<CallPlan[]> {
   const placed: CallPlan[] = [];
   for (const plan of planNow(deps.store, deps.clock, deps.gameId)) {

@@ -79,10 +79,35 @@ test("director: ties go to the earlier expiry (no expiry last)", () => {
   assert.deepEqual(planCalls(snap(events), [], clock, 2).map((p) => p.event_id), ["newer", "older"]);
 });
 
-test("director: events already used by an existing plan of this game are skipped (any status)", () => {
-  const events = [ev("a", 5), ev("b", 1), ev("c", 2)];
-  const existing = [used("a"), { ...used("c"), status: "blocked" as const }, used("b", "other_game")];
+test("director: events already used by an existing plan of this game are skipped (any final status)", () => {
+  const events = [ev("a", 5), ev("b", 1), ev("c", 2), ev("d", 2)];
+  const existing = [
+    used("a"),
+    { ...used("c"), status: "blocked" as const, blocked_by: "stopped" as const },
+    { ...used("d"), status: "blocked" as const, blocked_by: "no_event" as const },
+    used("b", "other_game"),
+  ];
   assert.deepEqual(planCalls(snap(events), existing, clock, 5).map((p) => p.event_id), ["b"]);
+});
+
+test("director: a plan blocked by a transient rule is retried (same plan), not re-minted", () => {
+  const blocked = (id: string, planId: string, by: CallPlan["blocked_by"], createdAt = NOW): CallPlan => ({
+    ...used(id), plan_id: planId, status: "blocked", ...(by !== undefined ? { blocked_by: by } : {}), created_at: createdAt,
+  });
+  const events = [ev("a", 5), ev("b", 4), ev("c", 3), ev("d", 2), ev("e", 1)];
+  const existing = [
+    blocked("a", "pa", "outside_hours"),
+    blocked("b", "pb", "unverified_number"),
+    blocked("c", "pc", "daily_limit"),
+    blocked("d", "pd", "silenced_after_miss"),
+    blocked("e", "pe", "outside_hours", "2026-12-06T11:59:00.000Z"), // past the 24 h window
+  ];
+  const plans = planCalls(snap(events), existing, clock, 10);
+  assert.deepEqual(plans.map((p) => p.plan_id), ["pa", "pb", "pc", "pd"]);
+  assert.ok(plans.every((p) => p.status === "blocked"));
+  // an expired event is not retried
+  const expired = [ev("a", 5, { expires_at: NOW })];
+  assert.deepEqual(planCalls(snap(expired), [blocked("a", "pa", "outside_hours")], clock), []);
 });
 
 test("director: never plans an event without an id", () => {

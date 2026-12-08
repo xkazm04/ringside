@@ -11,12 +11,35 @@ export interface TalkIo {
   interactive: boolean;
 }
 
+export interface TalkResult {
+  summary: CallSummary;
+  /** True when a model error that no retry can fix (bad key, bad model, refused request) ended the call. */
+  fatal: boolean;
+}
+
+/** The hint for an error that every further turn would repeat (HTTP 400/401/403/404 from the model API), else undefined. */
+function fatalHint(err: unknown): string | undefined {
+  const status = typeof err === "object" && err !== null ? (err as { status?: unknown }).status : undefined;
+  const message = (err as Error | undefined)?.message ?? String(err);
+  switch (status) {
+    case 401:
+    case 403:
+      return `the model API refused the key (${status}): check ANTHROPIC_API_KEY`;
+    case 404:
+      return `the model API does not know the model (404): check RINGSIDE_MODEL`;
+    case 400:
+      return `the model API refused the request (400): ${message}`;
+    default:
+      return undefined;
+  }
+}
+
 /**
  * Runs a text call on a line stream: the character speaks first, then one exchange per player line.
  * `/hangup` ends the call as completed; EOF or Ctrl-C ends it as hung_up. A failed model turn is logged
- * and the player may try again.
+ * and the player may try again, except a fatal one (bad key or model): that hangs up at once.
  */
-export async function talk(session: CallSession, io: TalkIo): Promise<CallSummary> {
+export async function talk(session: CallSession, io: TalkIo): Promise<TalkResult> {
   const name = session.sheet.name;
   const rl = createInterface({ input: io.input, terminal: io.interactive });
   rl.on("SIGINT", () => rl.close());
@@ -24,33 +47,38 @@ export async function talk(session: CallSession, io: TalkIo): Promise<CallSummar
   // character is still speaking (a piped script, a fast typist) wait their turn instead of being lost.
   const lines = rl[Symbol.asyncIterator]();
   const prompt = () => io.interactive && io.write("you> ");
+  let fatal = false;
   const exchange = async (run: () => Promise<string>): Promise<void> => {
     io.write(`${name}: `);
     try {
       await run();
     } catch (err) {
-      io.log(`ringside: the character could not answer: ${(err as Error).message}`);
+      const hint = fatalHint(err);
+      if (hint !== undefined) {
+        fatal = true;
+        io.log(`ringside: ${hint}; hanging up`);
+      } else {
+        io.log(`ringside: the character could not answer: ${(err as Error).message}`);
+      }
     }
     io.write("\n");
   };
   await exchange(() => session.open());
   let outcome: "completed" | "hung_up" = "hung_up";
-  prompt();
-  for (let next = await lines.next(); next.done !== true; next = await lines.next()) {
+  while (!fatal) {
+    prompt();
+    const next = await lines.next();
+    if (next.done === true) break;
     const line = next.value.trim();
-    if (line === "") {
-      prompt();
-      continue;
-    }
+    if (line === "") continue;
     if (line === "/hangup") {
       outcome = "completed";
       break;
     }
     await exchange(() => session.say(line));
-    prompt();
   }
   rl.close();
   const summary = await session.hangUp(outcome);
   io.log(`ringside: call ${session.callId} ended (${outcome}); call_summary queued with ${summary.intent_ids.length} intent(s)`);
-  return summary;
+  return { summary, fatal };
 }

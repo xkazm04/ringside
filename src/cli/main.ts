@@ -176,12 +176,13 @@ async function runSession(store: FileStore, performer: Performer, opts: { gameId
   });
   const interactive = process.stdin.isTTY === true;
   if (interactive) log(`[ringside] on the line with ${session.sheet.name}; /hangup to end`);
+  let fatal = false;
   try {
-    await talk(session, { input: process.stdin, write: (t) => process.stdout.write(t), log, interactive });
+    ({ fatal } = await talk(session, { input: process.stdin, write: (t) => process.stdout.write(t), log, interactive }));
   } finally {
     await link.close?.();
   }
-  return 0;
+  return fatal ? 1 : 0;
 }
 
 async function call(args: string[]): Promise<number> {

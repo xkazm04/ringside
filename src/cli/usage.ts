@@ -16,7 +16,8 @@ usage:
   ringside director --once [--game ID] [--place]
                                             print the plans the director would make now (JSON lines);
                                             --place also places them with the fake phone
-  ringside phone verify <number>            send a verification code (fake SMS; the code is printed)
+  ringside status                           serve, games and characters, ringing plans, phone settings (read-only)
+  ringside phone verify <number>           send a verification code (fake SMS; the code is printed)
   ringside phone confirm <code>
   ringside phone hours <HH:MM> <HH:MM> [tz]
   ringside phone stop | start

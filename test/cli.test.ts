@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -177,3 +177,23 @@ async function until(what: string, cond: () => boolean, ms = 5000): Promise<void
     await new Promise((r) => setTimeout(r, 20));
   }
 }
+
+test("cli: status with no data directory says so, exits 0 and creates nothing", (t) => {
+  const parent = home(t);
+  const dir = join(parent, "not-yet");
+  const r = cli(parent, ["status"], { RINGSIDE_HOME: dir });
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /no data yet/);
+  assert.ok(r.stdout.includes(dir), r.stdout);
+  assert.equal(existsSync(dir), false);
+});
+
+test("cli: status on a populated store without serve lists characters and says not running", (t) => {
+  const dir = home(t);
+  seed(dir);
+  const r = cli(dir, ["status"]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /serve: not running/);
+  assert.match(r.stdout, /fixer \(Vex\) - ringside call fixer/);
+  assert.match(r.stdout, /number none - ringside phone verify/);
+});

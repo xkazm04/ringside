@@ -41,6 +41,7 @@ What happens on a call:
 | `ringside answer <plan_id>` | Pick up a ringing outbound call; the character speaks first, with the director's goal. |
 | `ringside miss <plan_id>` | Let it ring out: one SMS after a miss (then none until you call in), and the game hears `call_summary{outcome:"missed"}`. |
 | `ringside director --once [--game ID] [--place]` | Print the plans the director would make now, one JSON line each, without storing them. `--place` stores and places them under the outbound rules (handy instead of waiting for the tick). |
+| `ringside status` | Read-only report: is serve running (and each game connected), each stored game's characters (the ids `call` needs), outbox size, ringing plans with their `answer`/`miss` commands, blocked plans still retried, and the phone settings. |
 | `ringside phone verify <number>` / `phone confirm <code>` | Verify an E.164 number; the code is "texted" by the fake SMS and printed. Outbound calls go only to a verified number. |
 | `ringside phone hours <HH:MM> <HH:MM> [tz]` | Hours a character may call (IANA tz; default window 10:00-21:00 Europe/Prague). |
 | `ringside phone stop` / `phone start` | Stop all outbound calls, or allow them again. |

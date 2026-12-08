@@ -4,7 +4,7 @@
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { ControlLink, removeBridgeInfo, writeBridgeInfo } from "../bridge/control.ts";
+import { ControlLink, readBridgeInfo, removeBridgeInfo, writeBridgeInfo } from "../bridge/control.ts";
 import type { GameLink } from "../bridge/link.ts";
 import { BridgeServer, DEFAULT_PORT } from "../bridge/server.ts";
 import { directorTick, expireRinging, missPlan, planNow, ringingPlan } from "../call/plans.ts";
@@ -15,9 +15,10 @@ import { AnthropicPerformer, MissingApiKeyError } from "../performer/anthropic.t
 import type { Performer } from "../performer/types.ts";
 import { FakePhone, FakeSms } from "../rules/fakes.ts";
 import type { CallPlan } from "../rules/types.ts";
-import { FileStore } from "../store/file_store.ts";
+import { FileStore, ringsideHome } from "../store/file_store.ts";
 import type { RingsideStore } from "../store/types.ts";
 import { phoneCommand } from "./phone.ts";
+import { type StatusOptions, statusLines } from "./status.ts";
 import { talk } from "./talk.ts";
 import { USAGE, UsageError } from "./usage.ts";
 
@@ -37,6 +38,8 @@ export async function main(argv: string[]): Promise<number> {
       return miss(rest);
     case "director":
       return director(rest);
+    case "status":
+      return status(rest);
     case "phone":
       return phoneCommand({ store: new FileStore(), sms: new FakeSms(), clock: systemClock, playerId: DEFAULT_PLAYER, out }, rest);
     case undefined:
@@ -218,6 +221,30 @@ async function miss(args: string[]): Promise<number> {
     await link.close?.();
   }
   out(`missed ${result.plan.plan_id} (${result.plan.character_id}); ${result.smsSent ? "one SMS sent" : "no SMS (one was already sent since the last inbound call)"}`);
+  return 0;
+}
+
+/** Read-only report. Without a data directory it prints where data would live and creates nothing. */
+async function status(args: string[]): Promise<number> {
+  parse(args, {});
+  const root = ringsideHome();
+  if (!existsSync(root)) {
+    out(`no data yet: nothing under ${root} (it is created when serve or a call first runs)`);
+    return 0;
+  }
+  const store = new FileStore(root);
+  const games = store.listGames();
+  let serve: StatusOptions["serve"];
+  const info = readBridgeInfo(root);
+  const connected: Record<string, boolean> = {};
+  for (const id of games.length > 0 ? games : ["-"]) {
+    const link = await ControlLink.connect(root, id, systemClock, { log });
+    if (link === undefined) break;
+    connected[id] = link.isConnected(id);
+    await link.close();
+    if (info !== undefined) serve = { pid: info.pid, port: info.port, connected };
+  }
+  for (const line of statusLines(store, { clock: systemClock, ...(serve !== undefined ? { serve } : {}) })) out(line);
   return 0;
 }
 

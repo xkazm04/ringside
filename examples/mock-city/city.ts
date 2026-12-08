@@ -271,8 +271,7 @@ function pause(ms: number, signal?: AbortSignal): Promise<void> {
  * Keeps ONE city connected: connect, wait for the socket to close, wait `retryMs`, connect again.
  * The same instance reconnects, so its cash, shipment day and memory survive. Resolves after an abort.
  */
-export async function runCity(city: MockCity, opts: RunCityOptions, log: (line: string) => void = (line) => process.stderr.write(`[mock-city] ${line}
-`)): Promise<void> {
+export async function runCity(city: MockCity, opts: RunCityOptions, log: (line: string) => void = (line) => process.stderr.write(`[mock-city] ${line}\n`)): Promise<void> {
   const { retryMs, signal } = opts;
   while (!signal?.aborted) {
     try {
@@ -300,8 +299,7 @@ async function main(): Promise<void> {
   const opts: MockCityOptions = { url: `ws://127.0.0.1:${port}`, eventEveryMs: every * 1000 };
   if (token !== undefined && token !== "") opts.token = token;
   const city = new MockCity(opts);
-  process.stderr.write(`[mock-city] connecting to ${opts.url}; an event every ${every} s
-`);
+  process.stderr.write(`[mock-city] connecting to ${opts.url}; an event every ${every} s\n`);
   await runCity(city, { retryMs: 2000 });
 }
 
